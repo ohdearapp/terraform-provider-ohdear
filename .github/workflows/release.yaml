@@ -5,28 +5,28 @@ on:
     branches:
       - main
 
+permissions:
+  contents: write
+  pull-requests: write
+
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
     steps:
-      - uses: actions/create-github-app-token@v3
-        id: token
-        with:
-          app-id: ${{ secrets.GH_APP_ID }}
-          private-key: ${{ secrets.GH_PRIVATE_KEY }}
       - uses: googleapis/release-please-action@v4
         id: release
         with:
-          token: ${{ steps.token.outputs.token }}
           skip-github-pull-request: "${{ contains(github.event.head_commit.message, 'chore: release') }}"
+      # release-please makes a draft release, and a draft has no tag yet.
+      # GoReleaser needs the tag to build from, so it is created here.
       - if: steps.release.outputs.release_created
         uses: actions/github-script@v8
         with:
-          github-token: ${{ steps.token.outputs.token }}
           script: |
             const tag = '${{ steps.release.outputs.tag_name }}';
 
-            // Create annotated tag
             const result = await github.rest.git.createTag({
               ...context.repo,
               tag,
@@ -34,13 +34,17 @@ jobs:
               type: 'commit',
               object: context.sha,
             });
-            const sha = result.data.sha;
 
-            // Create the ref
             await github.rest.git.createRef({
               ...context.repo,
-              sha,
+              sha: result.data.sha,
               ref: `refs/tags/${tag}`,
             });
 
-            core.setOutput('sha', sha);
+  # A tag pushed with the workflow's own token does not start other workflows,
+  # so the publish workflow is called directly instead of waiting for the tag push.
+  publish:
+    needs: release
+    if: needs.release.outputs.release_created
+    uses: ./.github/workflows/goreleaser.yaml
+    secrets: inherit
