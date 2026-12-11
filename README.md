@@ -14,7 +14,7 @@ terraform {
   required_providers {
     ohdear = {
       source  = "ohdearapp/ohdear"
-      version = "3.1.0"
+      version = "3.1.1"
     }
   }
 }

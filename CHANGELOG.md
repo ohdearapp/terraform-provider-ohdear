@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.1](https://github.com/ohdearapp/terraform-provider-ohdear/compare/v3.1.0...v3.1.1) (2026-12-11)
+
+
+### Dependency Updates
+
+* bump terraform-plugin-sdk to 2.41.1, testify to 1.12.1 and httpmock to 1.4.2 ([#7](https://github.com/ohdearapp/terraform-provider-ohdear/issues/7)) ([44edd2b](https://github.com/ohdearapp/terraform-provider-ohdear/commit/44edd2b30077da2e39ce3872290d5c945b2760b6))
+
 ## [3.1.0](https://github.com/ohdearapp/terraform-provider-ohdear/compare/v3.0.5...v3.1.0) (2026-12-11)
 
 
