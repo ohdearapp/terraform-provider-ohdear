@@ -9,8 +9,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 
-	"github.com/articulate/terraform-provider-ohdear/internal"
-	"github.com/articulate/terraform-provider-ohdear/pkg/ohdear"
+	"github.com/ohdearapp/terraform-provider-ohdear/internal"
+	"github.com/ohdearapp/terraform-provider-ohdear/pkg/ohdear"
 )
 
 func init() {
@@ -62,7 +62,7 @@ func New() *schema.Provider {
 
 func providerConfigure(_ context.Context, d *schema.ResourceData) (any, diag.Diagnostics) {
 	ua := fmt.Sprintf(
-		"terraform-provider-ohdear/%s (https://github.com/articulate/terraform-provider-ohdear)",
+		"terraform-provider-ohdear/%s (https://github.com/ohdearapp/terraform-provider-ohdear)",
 		internal.Version,
 	)
 	client := ohdear.NewClient(d.Get("api_url").(string), d.Get("api_token").(string))

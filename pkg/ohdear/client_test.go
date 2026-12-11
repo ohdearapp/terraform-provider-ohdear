@@ -36,7 +36,7 @@ func TestClient(t *testing.T) {
 	// if we defer, we get log leakage from the other cleanup function
 	t.Cleanup(reset)
 
-	ua := "terraform-provider-ohdear/TEST (https://github.com/articulate/terraform-provider-ohdear) integration-tests"
+	ua := "terraform-provider-ohdear/TEST (https://github.com/ohdearapp/terraform-provider-ohdear) integration-tests"
 	client := NewClient(url, token)
 	client.SetDebug(false)
 	client.SetUserAgent(ua)
