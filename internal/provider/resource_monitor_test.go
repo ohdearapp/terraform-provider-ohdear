@@ -12,7 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/resource"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
 
-	"github.com/articulate/terraform-provider-ohdear/pkg/ohdear"
+	"github.com/ohdearapp/terraform-provider-ohdear/pkg/ohdear"
 )
 
 func TestAccOhdearMonitor(t *testing.T) {

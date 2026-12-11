@@ -4,6 +4,10 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_call:
+
+permissions:
+  contents: write
 
 jobs:
   publish:

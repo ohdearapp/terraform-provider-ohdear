@@ -23,7 +23,7 @@
     ".": {
       "release-type": "go",
       "draft": true,
-      "prerelease": true,
+      "prerelease": false,
       "extra-files": ["README.md"]
     }
   }

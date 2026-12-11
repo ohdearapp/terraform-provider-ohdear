@@ -1,4 +1,4 @@
-module github.com/articulate/terraform-provider-ohdear
+module github.com/ohdearapp/terraform-provider-ohdear
 
 go 1.26
 

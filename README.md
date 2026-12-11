@@ -1,21 +1,19 @@
-# Terraform Provider OhDear
+# Terraform provider for Oh Dear
 
-> [!WARNING]
-> This provider is archived and will no longer recieve updates.
+Manage your [Oh Dear](https://ohdear.app/) monitors with Terraform or OpenTofu.
 
-A Terraform Provider for [Oh Dear](https://ohdear.app/).
+Oh Dear maintains this provider. [Articulate](https://articulate.com/) built it and maintained it until 2026. Thank you to everybody at Articulate who worked on it.
 
 ## Usage
 
-The provider requires an `api_token` (or `OHDEAR_TOKEN` environment variable) and
-an optional `team_id` (`OHDEAR_TEAM_ID` environment variable).
+The provider needs an API token. Set it with `api_token` or the `OHDEAR_TOKEN` environment variable. You can create a token in Oh Dear under [API tokens](https://ohdear.app/user/api-tokens). The `team_id` is optional. You can also set it with `OHDEAR_TEAM_ID`.
 
 <!-- x-release-please-start-version -->
 ```hcl
 terraform {
   required_providers {
     ohdear = {
-      source = "articulate/ohdear"
+      source  = "ohdearapp/ohdear"
       version = "3.0.5"
     }
   }
@@ -28,20 +26,19 @@ provider "ohdear" {
 ```
 <!-- x-release-please-end -->
 
-To add a monitor to Oh Dear, create a `ohdear_monitor` resource.
+Add a monitor with an `ohdear_monitor` resource:
 
 ```hcl
-resource "ohdear_monitor" "test" {
-  url = "https://monitor.iwanttomonitor.com"
+resource "ohdear_monitor" "example" {
+  url = "https://example.com"
 }
 ```
 
-By default, all checks are enabled. You can customize this using the `checks`
-block. Any checks not defined in the block are disabled.
+All checks are on by default. Use the `checks` block to choose them. A check that is not in the block is turned off.
 
 ```hcl
-resource "ohdear_monitor" "test" {
-  url = "https://monitor.iwanttomonitor.com"
+resource "ohdear_monitor" "example" {
+  url = "https://example.com"
 
   checks {
     uptime = true
@@ -49,20 +46,38 @@ resource "ohdear_monitor" "test" {
 }
 ```
 
-## Development Requirements
+## Moving from articulate/ohdear
 
-* [Go](https://golang.org/doc/install) (for development)
-* [golangci-lint](https://golangci-lint.run/)
-* [GoReleaser](https://goreleaser.com/)
+This is the same provider with a new name. The resources and their fields have not changed.
 
-## Contributing
+1. Change `source = "articulate/ohdear"` to `source = "ohdearapp/ohdear"`.
+2. Point your state at the new name:
 
-Commit messages must be signed and follow the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
-format.
+   ```sh
+   terraform state replace-provider registry.terraform.io/articulate/ohdear registry.terraform.io/ohdearapp/ohdear
+   terraform init -upgrade
+   ```
 
-## Publishing
+   With OpenTofu, use `tofu` and `registry.opentofu.org` instead.
 
-Releases are automatically created by [release-please](https://github.com/googleapis/release-please)
-on PR merge. This will scan commit messages for new releases based on commit message
-and create a release PR. To finish the release, merge the PR, which will kick off
-GoReleaser.
+3. Run `terraform plan`. It should show no changes.
+
+## Development
+
+You need [Go](https://golang.org/doc/install), [golangci-lint](https://golangci-lint.run/) and [GoReleaser](https://goreleaser.com/).
+
+```sh
+make test     # unit tests
+make lint
+make generate # rebuild the docs in docs/
+```
+
+`make testacc` runs the acceptance tests. They create real monitors, so they need `OHDEAR_TOKEN` and `OHDEAR_TEAM_ID` for a team you use only for testing.
+
+## Releases
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). [release-please](https://github.com/googleapis/release-please) reads them and opens a release pull request. Merging that pull request tags the release, and GoReleaser builds and signs it.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -51,15 +51,17 @@ Optional:
 
 - `broken_links` (Boolean) Enable broken link checks.
 - `certificate_health` (Boolean) Enable certificate health checks. Requires the url to use https.
-- `certificate_transparency` (Boolean) Enable certificate transparency checks. Requires the url to use https.
+- `certificate_transparency` (Boolean, Deprecated) Enable certificate transparency checks. Requires the url to use https. __Deprecated__: This check was removed by OhDear and will be removed in a future major release.
 - `dns` (Boolean) Enable DNS checks. Defaults to `false`.
 - `mixed_content` (Boolean) Enable mixed content checks.
-- `performance` (Boolean) Enable performance checks.
+- `performance` (Boolean, Deprecated) Enable performance checks. __Deprecated__: This check was merged with the 'uptime' check by OhDear and will be removed in a future major release.
 - `uptime` (Boolean) Enable uptime checks.
 
 ## Import
 
 Import is supported using the following syntax:
+
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
 
 ```shell
 # import using the Site ID found on the settings page

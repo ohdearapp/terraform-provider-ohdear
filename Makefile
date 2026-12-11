@@ -1,7 +1,7 @@
 PKG_LIST := $(shell go list ./... | grep -v /vendor/)
 OS_ARCH=$(shell go env GOOS)_$(shell go env GOARCH)
 HOSTNAME=registry.terraform.io
-NAMESPACE=articulate
+NAMESPACE=ohdearapp
 NAME=ohdear
 VERSION=$(shell git describe --abbrev=0 | sed 's/^v//')
 

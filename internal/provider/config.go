@@ -1,7 +1,7 @@
 package provider
 
 import (
-	"github.com/articulate/terraform-provider-ohdear/pkg/ohdear"
+	"github.com/ohdearapp/terraform-provider-ohdear/pkg/ohdear"
 )
 
 type Config struct {

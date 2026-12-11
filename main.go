@@ -5,7 +5,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/plugin"
 
-	"github.com/articulate/terraform-provider-ohdear/internal/provider"
+	"github.com/ohdearapp/terraform-provider-ohdear/internal/provider"
 )
 
 // Format example Terraform files
@@ -22,7 +22,7 @@ func main() {
 
 	plugin.Serve(&plugin.ServeOpts{
 		ProviderFunc: provider.New,
-		ProviderAddr: "registry.terraform.io/articulate/ohdear",
+		ProviderAddr: "registry.terraform.io/ohdearapp/ohdear",
 		Debug:        debug,
 	})
 }
