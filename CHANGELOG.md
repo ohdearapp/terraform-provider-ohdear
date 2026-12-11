@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.0](https://github.com/ohdearapp/terraform-provider-ohdear/compare/v3.0.5...v3.1.0) (2026-12-11)
+
+
+### Features
+
+* publish the provider as ohdearapp/ohdear ([5c77b13](https://github.com/ohdearapp/terraform-provider-ohdear/commit/5c77b13e969f2eb6c8604f2db75d3c74c3506651))
+
 ## [3.0.5](https://github.com/articulate/terraform-provider-ohdear/compare/v3.0.4...v3.0.5) (2026-06-02)
 
 
