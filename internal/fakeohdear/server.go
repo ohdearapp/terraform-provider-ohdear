@@ -1,0 +1,280 @@
+// Package fakeohdear is an in-memory stand-in for the parts of the Oh Dear API
+// that this provider calls. The acceptance tests run against it, so they never
+// create real monitors on ohdear.app. A real monitor triggers check runs and
+// team notifications.
+//
+// It copies the behaviour of the real API where the provider depends on it:
+//   - a new HTTP monitor gets every check type that fits its URL, then only the
+//     requested checks stay enabled (all default checks when none are given);
+//   - certificate_health and mixed_content only exist on https:// URLs;
+//   - the performance check follows the uptime check and cannot be switched on
+//     or off by itself;
+//   - a URL can only be monitored once per team;
+//   - a deleted monitor answers 404 right away.
+package fakeohdear
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+// httpCheckTypes lists the check types the real API attaches to an HTTP monitor,
+// in the order it returns them.
+var httpCheckTypes = []string{
+	"uptime", "performance", "certificate_health", "broken_links", "mixed_content",
+	"lighthouse", "cron", "application_health", "sitemap", "dns", "domain", "dns_blocklist",
+}
+
+// defaultEnabledChecks is what the real API enables when a request has no "checks" field.
+var defaultEnabledChecks = []string{
+	"uptime", "performance", "certificate_health", "broken_links", "mixed_content",
+	"lighthouse", "dns", "domain", "dns_blocklist",
+}
+
+var httpsOnlyChecks = []string{"certificate_health", "mixed_content"}
+
+// allCheckTypes is every check type the API accepts in a "checks" field.
+var allCheckTypes = append(slices.Clone(httpCheckTypes), "ai", "ports")
+
+type Check struct {
+	ID      int    `json:"id"`
+	Type    string `json:"type"`
+	Enabled bool   `json:"enabled"`
+}
+
+type Monitor struct {
+	ID     int      `json:"id"`
+	TeamID int      `json:"team_id"`
+	Type   string   `json:"type"`
+	URL    string   `json:"url"`
+	Checks []*Check `json:"checks"`
+}
+
+type Server struct {
+	*httptest.Server
+
+	Token  string
+	TeamID int
+
+	mu         sync.Mutex
+	nextID     int
+	monitors   map[int]*Monitor
+	unexpected []string
+}
+
+// New starts a fake API that accepts token and lets it manage monitors in teamID.
+func New(token string, teamID int) *Server {
+	s := &Server{Token: token, TeamID: teamID, nextID: 1, monitors: map[int]*Monitor{}}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/monitors", s.createMonitor)
+	mux.HandleFunc("GET /api/monitors/{id}", s.getMonitor)
+	mux.HandleFunc("DELETE /api/monitors/{id}", s.deleteMonitor)
+	mux.HandleFunc("POST /api/checks/{id}/enable", s.toggleCheck(true))
+	mux.HandleFunc("POST /api/checks/{id}/disable", s.toggleCheck(false))
+	mux.HandleFunc("/", s.notImplemented)
+
+	s.Server = httptest.NewServer(s.authenticated(mux))
+
+	return s
+}
+
+// UnexpectedRequests lists requests the fake does not implement. A test should
+// fail when this is not empty, because the provider then calls an endpoint the
+// fake knows nothing about.
+func (s *Server) UnexpectedRequests() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return slices.Clone(s.unexpected)
+}
+
+func (s *Server) authenticated(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+s.Token {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Unauthenticated."})
+			return
+		}
+
+		s.mu.Lock()
+		defer s.mu.Unlock()
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) notImplemented(w http.ResponseWriter, r *http.Request) {
+	s.unexpected = append(s.unexpected, r.Method+" "+r.URL.Path)
+	writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+}
+
+func (s *Server) getMonitor(w http.ResponseWriter, r *http.Request) {
+	monitor, ok := s.monitors[pathID(r)]
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, monitor)
+}
+
+func (s *Server) deleteMonitor(w http.ResponseWriter, r *http.Request) {
+	id := pathID(r)
+	if _, ok := s.monitors[id]; !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+
+	delete(s.monitors, id)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type createMonitorRequest struct {
+	URL    string    `json:"url"`
+	Type   string    `json:"type"`
+	TeamID int       `json:"team_id"`
+	Checks *[]string `json:"checks"`
+}
+
+func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
+	var body createMonitorRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid JSON"})
+		return
+	}
+
+	if errs := s.validate(body); len(errs) > 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "The given data was invalid.", "errors": errs})
+		return
+	}
+
+	monitor := s.newMonitor(body.URL, body.TeamID)
+
+	wanted := defaultEnabledChecks
+	if body.Checks != nil {
+		wanted = *body.Checks
+	}
+	for _, check := range monitor.Checks {
+		if check.Enabled != slices.Contains(wanted, check.Type) {
+			setEnabled(monitor, check, !check.Enabled)
+		}
+	}
+
+	s.monitors[monitor.ID] = monitor
+
+	writeJSON(w, http.StatusCreated, monitor)
+}
+
+func (s *Server) validate(body createMonitorRequest) map[string][]string {
+	errs := map[string][]string{}
+
+	if !strings.HasPrefix(body.URL, "http://") && !strings.HasPrefix(body.URL, "https://") {
+		errs["url"] = []string{"The url field must be a valid URL."}
+	}
+	if body.Type != "http" {
+		errs["type"] = []string{"The selected type is invalid."}
+	}
+	if body.TeamID != s.TeamID {
+		errs["team_id"] = []string{"The selected team id is invalid."}
+	}
+	maps.Copy(errs, invalidChecks(body.Checks))
+	for _, existing := range s.monitors {
+		if existing.TeamID == body.TeamID && existing.URL == body.URL {
+			errs["url"] = []string{"This url is already being monitored."}
+		}
+	}
+
+	return errs
+}
+
+func invalidChecks(checks *[]string) map[string][]string {
+	errs := map[string][]string{}
+	if checks == nil {
+		return errs
+	}
+
+	for i, check := range *checks {
+		if !slices.Contains(allCheckTypes, check) {
+			errs["checks."+strconv.Itoa(i)] = []string{"The selected check type is invalid."}
+		}
+	}
+
+	return errs
+}
+
+// newMonitor attaches every check type that fits the URL, all enabled, the way
+// Monitor::attachAppropriateChecks() does in the real API.
+func (s *Server) newMonitor(url string, teamID int) *Monitor {
+	monitor := &Monitor{ID: s.nextID, TeamID: teamID, Type: "http", URL: url}
+	s.nextID++
+
+	for _, checkType := range httpCheckTypes {
+		if slices.Contains(httpsOnlyChecks, checkType) && !strings.HasPrefix(url, "https://") {
+			continue
+		}
+		monitor.Checks = append(monitor.Checks, &Check{ID: s.nextID, Type: checkType, Enabled: true})
+		s.nextID++
+	}
+
+	return monitor
+}
+
+func (s *Server) toggleCheck(enabled bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := pathID(r)
+		for _, monitor := range s.monitors {
+			for _, check := range monitor.Checks {
+				if check.ID != id {
+					continue
+				}
+
+				setEnabled(monitor, check, enabled)
+				writeJSON(w, http.StatusOK, check)
+
+				return
+			}
+		}
+
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+	}
+}
+
+func pathID(r *http.Request) int {
+	id, _ := strconv.Atoi(r.PathValue("id"))
+
+	return id
+}
+
+// setEnabled mirrors Check::enable() and Check::disable() in the real API.
+func setEnabled(monitor *Monitor, check *Check, enabled bool) {
+	if check.Type == "performance" {
+		return
+	}
+
+	check.Enabled = enabled
+
+	if check.Type != "uptime" {
+		return
+	}
+
+	for _, other := range monitor.Checks {
+		if other.Type == "performance" {
+			other.Enabled = enabled
+		}
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		panic(fmt.Sprintf("fakeohdear: could not encode response: %v", err))
+	}
+}
