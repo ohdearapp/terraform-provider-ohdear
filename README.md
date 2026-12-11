@@ -72,7 +72,7 @@ make lint
 make generate # rebuild the docs in docs/
 ```
 
-`make testacc` runs the acceptance tests. They create real monitors, so they need `OHDEAR_TOKEN` and `OHDEAR_TEAM_ID` for a team you use only for testing.
+`make testacc` runs the acceptance tests. They run real Terraform against an in-memory fake of the Oh Dear API in `internal/fakeohdear`, so they need no API token and never create monitors on ohdear.app. When the provider starts using a new endpoint, add it to the fake first.
 
 ## Releases
 

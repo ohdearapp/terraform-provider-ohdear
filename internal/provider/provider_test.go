@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"os"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -35,13 +34,6 @@ func TestProvider_impl(_ *testing.T) {
 
 func testAccPreCheck(t *testing.T) {
 	t.Helper()
-
-	if v := os.Getenv("OHDEAR_TOKEN"); v == "" {
-		t.Fatal("OHDEAR_TOKEN must be set for acceptance tests")
-	}
-	if teamID == "" {
-		t.Fatal("OHDEAR_TEAM_ID must be set for acceptance tests")
-	}
 
 	diags := testAccProvider.Configure(t.Context(), terraform.NewResourceConfigRaw(nil))
 	if diags.HasError() {

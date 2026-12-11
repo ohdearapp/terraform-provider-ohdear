@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/resource"
@@ -194,9 +193,6 @@ func testAccCheckMonitorDestroy(s *terraform.State) error {
 		if rs.Type != "ohdear_monitor" {
 			continue
 		}
-
-		// give the API time to update
-		time.Sleep(5 * time.Second)
 
 		exists, err := doesMonitorExist(rs.Primary.ID)
 		if err != nil {

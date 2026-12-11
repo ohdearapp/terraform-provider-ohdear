@@ -3,11 +3,9 @@ package provider
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/resource"
@@ -17,10 +15,6 @@ import (
 )
 
 var teamID string
-
-func init() {
-	teamID = os.Getenv("OHDEAR_TEAM_ID")
-}
 
 func TestAccOhdearSite(t *testing.T) {
 	name := acctest.RandomWithPrefix("tf-acc-test")
@@ -199,9 +193,6 @@ func testAccCheckSiteDestroy(s *terraform.State) error {
 		if rs.Type != "ohdear_site" {
 			continue
 		}
-
-		// give the API time to update
-		time.Sleep(5 * time.Second)
 
 		exists, err := doesSiteExists(rs.Primary.ID)
 		if err != nil {
