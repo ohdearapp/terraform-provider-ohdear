@@ -22,7 +22,7 @@ jobs:
       # release-please makes a draft release, and a draft has no tag yet.
       # GoReleaser needs the tag to build from, so it is created here.
       - if: steps.release.outputs.release_created
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           script: |
             const tag = '${{ steps.release.outputs.tag_name }}';
