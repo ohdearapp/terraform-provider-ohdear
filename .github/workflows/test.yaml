@@ -22,6 +22,7 @@ jobs:
           check-latest: true
           cache: true
       - run: go build -v .
+      - run: go test ./... -v
 
   lint:
     runs-on: ubuntu-latest
@@ -56,9 +57,12 @@ jobs:
     outputs:
       terraform: ${{ steps.versions.outputs.terraform }}
 
+  # Acceptance tests create real monitors in an Oh Dear team, so they only run
+  # where that team's API token is set. Pull requests from forks have no secrets.
   test:
     runs-on: ubuntu-latest
     needs: versions
+    if: vars.OHDEAR_TEAM_ID != ''
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -79,4 +83,4 @@ jobs:
         env:
           TF_ACC_TERRAFORM_VERSION: ${{ matrix.terraform }}
           OHDEAR_TOKEN: ${{ secrets.OHDEAR_TOKEN }}
-          OHDEAR_TEAM_ID: 6944
+          OHDEAR_TEAM_ID: ${{ vars.OHDEAR_TEAM_ID }}
