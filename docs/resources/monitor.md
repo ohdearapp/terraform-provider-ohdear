@@ -3,22 +3,22 @@
 page_title: "ohdear_monitor Resource - terraform-provider-ohdear"
 subcategory: ""
 description: |-
-  ohdear_monitor manages a monitor in Oh Dear.
+  ohdear_monitor manages an HTTP monitor in Oh Dear.
 ---
 
 # ohdear_monitor (Resource)
 
-`ohdear_monitor` manages a monitor in Oh Dear.
+`ohdear_monitor` manages an HTTP monitor in Oh Dear.
 
 ## Example Usage
 
 ```terraform
-# Uptime and broken links, plus certificate health and mixed content for https.
+# Terraform leaves the checks alone. A new monitor gets Oh Dear's default checks.
 resource "ohdear_monitor" "example" {
   url = "https://example.com"
 }
 
-# Only the uptime check is on.
+# Terraform turns the uptime check on and the other checks in the block off.
 resource "ohdear_monitor" "uptime_only" {
   url = "https://example.org"
 
@@ -33,29 +33,27 @@ resource "ohdear_monitor" "uptime_only" {
 
 ### Required
 
-- `url` (String) URL of the monitor to be checked.
+- `url` (String) URL of the monitor to be checked. Changing it keeps the monitor and its history.
 
 ### Optional
 
-- `checks` (Block List, Max: 1) Set the checks enabled for the monitor. Without this block, a new monitor gets the uptime and broken_links checks, plus certificate_health and mixed_content for an https url. Checks this block cannot set, such as lighthouse, domain and cron, are left as they are in Oh Dear. (see [below for nested schema](#nestedblock--checks))
-- `team_id` (Number) ID of the team for this monitor. If not set, will use `team_id` configured in provider.
+- `checks` (Block List) The checks Terraform manages. A check this block can set but does not is turned off. Without this block, Terraform leaves every check alone, and a new monitor gets Oh Dear's default checks. Checks this block cannot set, such as lighthouse, domain and cron, are always left as they are in Oh Dear. (see [below for nested schema](#nestedblock--checks))
+- `team_id` (Number) ID of the team for this monitor. If not set, uses the `team_id` of the provider. Changing it replaces the monitor.
 
 ### Read-Only
 
-- `id` (String) The ID of this resource.
+- `id` (String) The ID of the monitor in Oh Dear.
 
 <a id="nestedblock--checks"></a>
 ### Nested Schema for `checks`
 
 Optional:
 
-- `broken_links` (Boolean) Enable broken link checks.
-- `certificate_health` (Boolean) Enable certificate health checks. Requires the url to use https.
-- `certificate_transparency` (Boolean, Deprecated) Enable certificate transparency checks. Requires the url to use https. __Deprecated__: This check was removed by OhDear and will be removed in a future major release.
-- `dns` (Boolean) Enable DNS checks. Defaults to `false`.
-- `mixed_content` (Boolean) Enable mixed content checks.
-- `performance` (Boolean, Deprecated) Enable performance checks. __Deprecated__: This check was merged with the 'uptime' check by OhDear and will be removed in a future major release.
-- `uptime` (Boolean) Enable uptime checks.
+- `broken_links` (Boolean) Enable the broken links check. Defaults to `false`.
+- `certificate_health` (Boolean) Enable the certificate health check. Needs an https url. Defaults to `false`.
+- `dns` (Boolean) Enable the DNS check. Defaults to `false`.
+- `mixed_content` (Boolean) Enable the mixed content check. Needs an https url. Defaults to `false`.
+- `uptime` (Boolean) Enable the uptime check. Defaults to `false`.
 
 ## Import
 

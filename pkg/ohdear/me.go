@@ -1,6 +1,7 @@
 package ohdear
 
 import (
+	"context"
 	"fmt"
 	"slices"
 )
@@ -23,8 +24,9 @@ type Capabilities struct {
 	MonitorIDs []int `json:"monitor_ids"`
 }
 
-func (c *Client) GetMe() (*Me, error) {
+func (c *Client) GetMe(ctx context.Context) (*Me, error) {
 	resp, err := c.R().
+		SetContext(ctx).
 		SetResult(&Me{}).
 		Get("/api/me")
 	if err != nil {

@@ -7,7 +7,7 @@ description: |-
 
 # Moving from articulate/ohdear
 
-Articulate built this provider and published it as `articulate/ohdear`. Oh Dear maintains it now, as `ohdearapp/ohdear`. The resources and their fields have not changed, so moving over takes two steps.
+Articulate built this provider and published it as `articulate/ohdear`. Oh Dear maintains it now, as `ohdearapp/ohdear`. Version 3 has the same resources and fields as `articulate/ohdear`, so moving over takes two steps. To go on to version 4, read the [version 4 upgrade guide](version-4-upgrade).
 
 ## 1. Change the source
 
@@ -15,7 +15,8 @@ Articulate built this provider and published it as `articulate/ohdear`. Oh Dear 
 terraform {
   required_providers {
     ohdear = {
-      source = "ohdearapp/ohdear"
+      source  = "ohdearapp/ohdear"
+      version = "~> 3.1"
     }
   }
 }

@@ -3,310 +3,467 @@ package provider
 import (
 	"context"
 	"fmt"
-	"log"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
-	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
-	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
+	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
+	"github.com/hashicorp/terraform-plugin-log/tflog"
 
 	"github.com/ohdearapp/terraform-provider-ohdear/pkg/ohdear"
 )
 
-func resourceOhdearMonitor() *schema.Resource {
-	return &schema.Resource{
-		Description:   "`ohdear_monitor` manages a monitor in Oh Dear.",
-		CreateContext: resourceOhdearMonitorCreate,
-		ReadContext:   resourceOhdearMonitorRead,
-		DeleteContext: resourceOhdearMonitorDelete,
-		UpdateContext: resourceOhdearMonitorUpdate,
-		Schema: map[string]*schema.Schema{
-			"url": {
-				Type:         schema.TypeString,
-				Required:     true,
-				ForceNew:     true,
-				Description:  "URL of the monitor to be checked.",
-				ValidateFunc: validation.IsURLWithHTTPorHTTPS,
+var (
+	_ resource.ResourceWithConfigure      = &monitorResource{}
+	_ resource.ResourceWithImportState    = &monitorResource{}
+	_ resource.ResourceWithModifyPlan     = &monitorResource{}
+	_ resource.ResourceWithValidateConfig = &monitorResource{}
+	_ resource.ResourceWithMoveState      = &monitorResource{}
+)
+
+type monitorResource struct {
+	data *providerData
+}
+
+type monitorModel struct {
+	ID     types.String  `tfsdk:"id"`
+	URL    types.String  `tfsdk:"url"`
+	TeamID types.Int64   `tfsdk:"team_id"`
+	Checks []checksModel `tfsdk:"checks"`
+}
+
+type checksModel struct {
+	Uptime            types.Bool `tfsdk:"uptime"`
+	BrokenLinks       types.Bool `tfsdk:"broken_links"`
+	CertificateHealth types.Bool `tfsdk:"certificate_health"`
+	MixedContent      types.Bool `tfsdk:"mixed_content"`
+	DNS               types.Bool `tfsdk:"dns"`
+}
+
+// enabled maps each check type the block manages to whether it should be on.
+func (c checksModel) enabled() map[string]bool {
+	return map[string]bool{
+		ohdear.UptimeCheck:            c.Uptime.ValueBool(),
+		ohdear.BrokenLinksCheck:       c.BrokenLinks.ValueBool(),
+		ohdear.CertificateHealthCheck: c.CertificateHealth.ValueBool(),
+		ohdear.MixedContentCheck:      c.MixedContent.ValueBool(),
+		ohdear.DNSCheck:               c.DNS.ValueBool(),
+	}
+}
+
+func checksFromMonitor(monitor *ohdear.Monitor) checksModel {
+	enabled := map[string]bool{}
+	for _, check := range monitor.Checks {
+		enabled[check.Type] = check.Enabled
+	}
+
+	return checksModel{
+		Uptime:            types.BoolValue(enabled[ohdear.UptimeCheck]),
+		BrokenLinks:       types.BoolValue(enabled[ohdear.BrokenLinksCheck]),
+		CertificateHealth: types.BoolValue(enabled[ohdear.CertificateHealthCheck]),
+		MixedContent:      types.BoolValue(enabled[ohdear.MixedContentCheck]),
+		DNS:               types.BoolValue(enabled[ohdear.DNSCheck]),
+	}
+}
+
+func newMonitorResource() resource.Resource {
+	return &monitorResource{}
+}
+
+func (r *monitorResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_monitor"
+}
+
+func (r *monitorResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	check := func(description string) schema.BoolAttribute {
+		return schema.BoolAttribute{
+			MarkdownDescription: description + " Defaults to `false`.",
+			Optional:            true,
+			Computed:            true,
+			Default:             booldefault.StaticBool(false),
+		}
+	}
+
+	resp.Schema = schema.Schema{
+		MarkdownDescription: "`ohdear_monitor` manages an HTTP monitor in Oh Dear.",
+		Attributes: map[string]schema.Attribute{
+			"id": schema.StringAttribute{
+				MarkdownDescription: "The ID of the monitor in Oh Dear.",
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
-			"team_id": {
-				Type:        schema.TypeInt,
-				Optional:    true,
-				Computed:    true,
-				ForceNew:    true,
-				Description: "ID of the team for this monitor. If not set, will use `team_id` configured in provider.",
+			"url": schema.StringAttribute{
+				MarkdownDescription: "URL of the monitor to be checked. Changing it keeps the monitor and its history.",
+				Required:            true,
+				Validators:          []validator.String{urlValidator},
 			},
-			"checks": {
-				Type: schema.TypeList,
-				Description: "Set the checks enabled for the monitor. Without this block, a new monitor gets the " +
-					"uptime and broken_links checks, plus certificate_health and mixed_content for an https url. " +
-					"Checks this block cannot set, such as lighthouse, domain and cron, are left as they are in Oh Dear.",
+			"team_id": schema.Int64Attribute{
+				MarkdownDescription: "ID of the team for this monitor. If not set, uses the `team_id` of the provider. " +
+					"Changing it replaces the monitor.",
 				Optional: true,
 				Computed: true,
-				MaxItems: 1,
-				Elem: &schema.Resource{
-					Schema: map[string]*schema.Schema{
-						ohdear.UptimeCheck: {
-							Type:        schema.TypeBool,
-							Description: "Enable uptime checks.",
-							Optional:    true,
-						},
-						ohdear.BrokenLinksCheck: {
-							Type:        schema.TypeBool,
-							Description: "Enable broken link checks.",
-							Optional:    true,
-						},
-						ohdear.CertificateHealthCheck: {
-							Type:        schema.TypeBool,
-							Description: "Enable certificate health checks. Requires the url to use https.",
-							Optional:    true,
-						},
-						ohdear.CertificateTransparencyCheck: {
-							Type:        schema.TypeBool,
-							Description: "Enable certificate transparency checks. Requires the url to use https.",
-							Optional:    true,
-							Deprecated: "This check was removed by OhDear and will be removed " +
-								"in a future major release.",
-							DiffSuppressFunc: func(_, _, _ string, _ *schema.ResourceData) bool {
-								return true
-							},
-						},
-						ohdear.MixedContentCheck: {
-							Type:        schema.TypeBool,
-							Description: "Enable mixed content checks.",
-							Optional:    true,
-						},
-						ohdear.PerformanceCheck: {
-							Type:        schema.TypeBool,
-							Description: "Enable performance checks.",
-							Optional:    true,
-							Deprecated: "This check was merged with the 'uptime' check by OhDear and will be removed " +
-								"in a future major release.",
-							DiffSuppressFunc: func(_, _, _ string, _ *schema.ResourceData) bool {
-								return true
-							},
-						},
-						ohdear.DNSCheck: {
-							Type:        schema.TypeBool,
-							Description: "Enable DNS checks.",
-							Default:     false,
-							Optional:    true,
-						},
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.UseStateForUnknown(),
+					int64planmodifier.RequiresReplace(),
+				},
+			},
+		},
+		Blocks: map[string]schema.Block{
+			"checks": schema.ListNestedBlock{
+				MarkdownDescription: "The checks Terraform manages. A check this block can set but does not is turned off. " +
+					"Without this block, Terraform leaves every check alone, and a new monitor gets Oh Dear's default " +
+					"checks. Checks this block cannot set, such as lighthouse, domain and cron, are always left as " +
+					"they are in Oh Dear.",
+				Validators: []validator.List{listvalidator.SizeAtMost(1)},
+				NestedObject: schema.NestedBlockObject{
+					Attributes: map[string]schema.Attribute{
+						ohdear.UptimeCheck:            check("Enable the uptime check."),
+						ohdear.BrokenLinksCheck:       check("Enable the broken links check."),
+						ohdear.CertificateHealthCheck: check("Enable the certificate health check. Needs an https url."),
+						ohdear.MixedContentCheck:      check("Enable the mixed content check. Needs an https url."),
+						ohdear.DNSCheck:               check("Enable the DNS check."),
 					},
 				},
 			},
 		},
-		CustomizeDiff: resourceOhdearMonitorDiff,
-		Importer: &schema.ResourceImporter{
-			StateContext: schema.ImportStatePassthroughContext,
-		},
 	}
 }
 
-func getMonitorID(d *schema.ResourceData) (int, error) {
-	id, err := strconv.Atoi(d.Id())
-	if err != nil {
-		return id, fmt.Errorf("corrupted resource ID in terraform state, OhDear only supports integer IDs. Err: %w", err)
+func (r *monitorResource) Configure(_ context.Context, req resource.ConfigureRequest, _ *resource.ConfigureResponse) {
+	if req.ProviderData == nil {
+		return
 	}
-	return id, nil
+
+	r.data = req.ProviderData.(*providerData)
 }
 
-func resourceOhdearMonitorDiff(_ context.Context, d *schema.ResourceDiff, meta any) error {
-	// Use the provider's team_id when none is set. A team_id that is only known
-	// at apply time is set, so it must not get the default.
-	if d.Get("team_id") == 0 && d.GetRawConfig().GetAttr("team_id").IsKnown() {
-		if err := d.SetNew("team_id", meta.(*Config).teamID); err != nil {
-			return fmt.Errorf("could not set team_id: %w", err)
+// ValidateConfig refuses checks that only work on https for an http URL. The
+// API would silently leave them off, so every plan would show a change.
+func (r *monitorResource) ValidateConfig(
+	ctx context.Context,
+	req resource.ValidateConfigRequest,
+	resp *resource.ValidateConfigResponse,
+) {
+	var config monitorModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	if len(config.Checks) == 0 {
+		return
+	}
+
+	if config.URL.IsUnknown() || strings.HasPrefix(config.URL.ValueString(), "https://") {
+		return
+	}
+
+	checks := config.Checks[0]
+	for name, value := range map[string]types.Bool{
+		ohdear.CertificateHealthCheck: checks.CertificateHealth,
+		ohdear.MixedContentCheck:      checks.MixedContent,
+	} {
+		if value.ValueBool() {
+			resp.Diagnostics.AddAttributeError(path.Root("checks").AtListIndex(0).AtName(name),
+				"Check needs an https url", fmt.Sprintf("Oh Dear can only run the %s check on an https url.", name))
 		}
 	}
+}
 
-	checks := d.Get("checks").([]any)
-	if len(checks) == 0 {
-		// The default checks depend on the URL scheme. A URL that is only known
-		// at apply time leaves them unknown until then.
-		if !d.NewValueKnown("url") {
-			if err := d.SetNewComputed("checks"); err != nil {
-				return fmt.Errorf("could not set checks: %w", err)
+// ModifyPlan fills in the provider's team_id for a new monitor that sets none.
+func (r *monitorResource) ModifyPlan(
+	ctx context.Context,
+	req resource.ModifyPlanRequest,
+	resp *resource.ModifyPlanResponse,
+) {
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+
+	var configTeamID types.Int64
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("team_id"), &configTeamID)...)
+	if !configTeamID.IsNull() {
+		return
+	}
+
+	var planTeamID types.Int64
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("team_id"), &planTeamID)...)
+	if !planTeamID.IsUnknown() {
+		return
+	}
+
+	if r.data == nil {
+		return
+	}
+
+	if r.data.teamID == 0 {
+		resp.Diagnostics.AddAttributeError(path.Root("team_id"), "Missing team_id",
+			"Set team_id on the monitor, or on the provider, or in the OHDEAR_TEAM_ID environment variable.")
+
+		return
+	}
+
+	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("team_id"), r.data.teamID)...)
+}
+
+func (r *monitorResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+	var plan monitorModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	// Without a checks block the API picks its own default checks.
+	var checks []string
+	if len(plan.Checks) > 0 {
+		checks = []string{}
+		for check, enabled := range plan.Checks[0].enabled() {
+			if enabled {
+				checks = append(checks, check)
 			}
-
-			return nil
-		}
-
-		isHTTPS := strings.HasPrefix(d.Get("url").(string), "https")
-		checks = append(checks, map[string]bool{
-			ohdear.UptimeCheck:            true,
-			ohdear.BrokenLinksCheck:       true,
-			ohdear.CertificateHealthCheck: isHTTPS,
-			ohdear.MixedContentCheck:      isHTTPS,
-			ohdear.DNSCheck:               false, // TODO: turn to true on next major release (breaking change)
-		})
-
-		if err := d.SetNew("checks", checks); err != nil {
-			return fmt.Errorf("could not set checks: %w", err)
 		}
 	}
 
-	return nil
-}
-
-func resourceOhdearMonitorCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	log.Println("[DEBUG] Calling Create lifecycle function for monitor")
-
-	client := meta.(*Config).client
-	monitor, err := client.AddMonitor(d.Get("url").(string), d.Get("team_id").(int), checksWanted(d))
+	monitor, err := r.data.client.AddMonitor(ctx, plan.URL.ValueString(), int(plan.TeamID.ValueInt64()), checks)
 	if err != nil {
-		return diagErrorf(err, "Could not add monitor to Oh Dear")
+		resp.Diagnostics.AddError("Could not add the monitor to Oh Dear", err.Error())
+		return
 	}
 
-	d.SetId(strconv.Itoa(monitor.ID))
-
-	return resourceOhdearMonitorRead(ctx, d, meta)
+	plan.ID = types.StringValue(strconv.Itoa(monitor.ID))
+	setFromMonitor(&plan, monitor)
+	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
-func resourceOhdearMonitorRead(_ context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	log.Printf("[DEBUG] Calling Read lifecycle function for monitor %s\n", d.Id())
-
-	id, err := getMonitorID(d)
-	if err != nil {
-		return diag.FromErr(err)
+func (r *monitorResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
+	var state monitorModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
 	}
 
-	client := meta.(*Config).client
-	monitor, err := client.GetMonitor(id)
+	id, diags := monitorID(state.ID)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	monitor, err := r.data.client.GetMonitor(ctx, id)
 	if ohdear.IsNotFound(err) {
-		return forgetMonitorIfDeleted(d, client, id)
+		resp.Diagnostics.Append(r.forgetIfDeleted(ctx, resp, id, state.TeamID.ValueInt64())...)
+		return
 	}
 	if err != nil {
-		return diagErrorf(err, "Could not find monitor %d in Oh Dear", id)
+		resp.Diagnostics.AddError(fmt.Sprintf("Could not read monitor %d from Oh Dear", id), err.Error())
+		return
 	}
 
 	if monitor.MarkedForDeletionAt != "" {
-		log.Printf("[WARN] Monitor %d is being deleted in Oh Dear, removing it from the state\n", id)
-		d.SetId("")
+		tflog.Warn(ctx, "The monitor is being deleted in Oh Dear, removing it from the state", map[string]any{"id": id})
+		resp.State.RemoveResource(ctx)
 
-		return nil
+		return
 	}
 
-	checks := checkStateMapFromMonitor(monitor)
-	if err := d.Set("checks", []any{checks}); err != nil {
-		return diag.FromErr(err)
-	}
-
-	if err := d.Set("url", monitor.URL); err != nil {
-		return diag.FromErr(err)
-	}
-
-	if err := d.Set("team_id", monitor.TeamID); err != nil {
-		return diag.FromErr(err)
-	}
-
-	return nil
+	setFromMonitor(&state, monitor)
+	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 }
 
-// forgetMonitorIfDeleted removes a monitor the API answered 404 for from the
-// state. The API gives the same 404 for a monitor in a team the token cannot
-// access. Forgetting that one would leave it running without Terraform, so it
-// is an error instead.
-func forgetMonitorIfDeleted(d *schema.ResourceData, client *ohdear.Client, id int) diag.Diagnostics {
-	me, err := client.GetMe()
+// forgetIfDeleted removes a monitor the API answered 404 for from the state.
+// The API gives the same 404 for a monitor in a team the token cannot access,
+// so it does not reveal which monitors exist. Forgetting that one would leave
+// it running without Terraform, so it is an error instead.
+func (r *monitorResource) forgetIfDeleted(
+	ctx context.Context,
+	resp *resource.ReadResponse,
+	id int,
+	teamID int64,
+) diag.Diagnostics {
+	var diags diag.Diagnostics
+
+	me, err := r.data.client.GetMe(ctx)
 	if err != nil {
-		return diagErrorf(err, "Could not check access to monitor %d in Oh Dear", id)
+		diags.AddError(fmt.Sprintf("Could not check access to monitor %d in Oh Dear", id), err.Error())
+		return diags
 	}
 
-	teamID := d.Get("team_id").(int)
-	if !me.CanAccessMonitor(teamID, id) {
-		return diag.Errorf("Oh Dear answered 404 for monitor %d, and the API token cannot access it in team %d. "+
-			"Check that api_token belongs to that team.", id, teamID)
+	if !me.CanAccessMonitor(int(teamID), id) {
+		diags.AddError(fmt.Sprintf("Could not read monitor %d from Oh Dear", id), fmt.Sprintf(
+			"Oh Dear answered 404, and the API token cannot access the monitor in team %d. "+
+				"Check that api_token belongs to that team.", teamID))
+
+		return diags
 	}
 
-	log.Printf("[WARN] Monitor %d was not found in Oh Dear, removing it from the state\n", id)
-	d.SetId("")
+	tflog.Warn(ctx, "The monitor was not found in Oh Dear, removing it from the state", map[string]any{"id": id})
+	resp.State.RemoveResource(ctx)
 
-	return nil
+	return diags
 }
 
-func resourceOhdearMonitorDelete(_ context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	log.Printf("[DEBUG] Calling Delete lifecycle function for monitor %s\n", d.Id())
+func (r *monitorResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var plan, state monitorModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
-	id, err := getMonitorID(d)
+	id, diags := monitorID(state.ID)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	client := r.data.client
+	if !plan.URL.Equal(state.URL) {
+		if err := client.UpdateMonitorURL(ctx, id, plan.URL.ValueString()); err != nil {
+			resp.Diagnostics.AddError(fmt.Sprintf("Could not change the url of monitor %d in Oh Dear", id), err.Error())
+			return
+		}
+	}
+
+	monitor, err := client.GetMonitor(ctx, id)
 	if err != nil {
-		return diag.FromErr(err)
+		resp.Diagnostics.AddError(fmt.Sprintf("Could not read monitor %d from Oh Dear", id), err.Error())
+		return
 	}
 
-	client := meta.(*Config).client
-	if err = client.RemoveMonitor(id); err != nil {
-		return diagErrorf(err, "Could not remove monitor %d from Oh Dear", id)
+	if len(plan.Checks) > 0 {
+		resp.Diagnostics.Append(syncChecks(ctx, client, monitor, plan.Checks[0].enabled())...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+
+		if monitor, err = client.GetMonitor(ctx, id); err != nil {
+			resp.Diagnostics.AddError(fmt.Sprintf("Could not read monitor %d from Oh Dear", id), err.Error())
+			return
+		}
 	}
 
-	return nil
+	setFromMonitor(&plan, monitor)
+	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
-func resourceOhdearMonitorUpdate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	log.Printf("[DEBUG] Calling Update lifecycle function for monitor %s\n", d.Id())
+// syncChecks switches each check the block manages on or off. Other check
+// types, such as lighthouse, domain or cron, are left as they are. So is the
+// performance check: it follows the uptime check, and the API refuses to
+// enable or disable it directly.
+func syncChecks(
+	ctx context.Context,
+	client *ohdear.Client,
+	monitor *ohdear.Monitor,
+	wanted map[string]bool,
+) diag.Diagnostics {
+	var diags diag.Diagnostics
 
-	id, err := getMonitorID(d)
-	if err != nil {
-		return diag.FromErr(err)
-	}
-
-	client := meta.(*Config).client
-	monitor, err := client.GetMonitor(id)
-	if err != nil {
-		return diagErrorf(err, "Could not find monitor in Oh Dear")
-	}
-
-	// Sync downstream checks with config
-	checksWanted := checksWanted(d)
 	for _, check := range monitor.Checks {
-		// The checks block cannot express every check type, such as lighthouse,
-		// domain or cron. Leave those as the user set them in Oh Dear.
-		if !slices.Contains(ohdear.AllChecks, check.Type) {
+		if !slices.Contains(ohdear.ManagedChecks, check.Type) {
 			continue
 		}
 
-		// The performance check follows the uptime check. The API refuses to
-		// enable or disable it directly.
-		if check.Type == ohdear.PerformanceCheck {
-			continue
-		}
-
-		wanted := slices.Contains(checksWanted, check.Type)
-		if check.Enabled == wanted {
+		if check.Enabled == wanted[check.Type] {
 			continue
 		}
 
 		toggle := client.DisableCheck
-		if wanted {
+		if wanted[check.Type] {
 			toggle = client.EnableCheck
 		}
-		if err := toggle(check.ID); err != nil {
-			return diagErrorf(err, "Could not update the %s check of monitor %d in Oh Dear", check.Type, id)
+		if err := toggle(ctx, check.ID); err != nil {
+			summary := fmt.Sprintf("Could not update the %s check of monitor %d in Oh Dear", check.Type, monitor.ID)
+			diags.AddError(summary, err.Error())
+			return diags
 		}
 	}
 
-	return resourceOhdearMonitorRead(ctx, d, meta)
+	return diags
 }
 
-func checkStateMapFromMonitor(monitor *ohdear.Monitor) map[string]bool {
-	result := make(map[string]bool)
-	for _, check := range monitor.Checks {
-		if slices.Contains(ohdear.AllChecks, check.Type) {
-			result[check.Type] = check.Enabled
-		}
+func (r *monitorResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+	var state monitorModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
 	}
 
-	return result
+	id, diags := monitorID(state.ID)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	if err := r.data.client.RemoveMonitor(ctx, id); err != nil {
+		resp.Diagnostics.AddError(fmt.Sprintf("Could not remove monitor %d from Oh Dear", id), err.Error())
+	}
 }
 
-func checksWanted(d *schema.ResourceData) []string {
-	checks := []string{}
-	schema := d.Get("checks").([]any)[0].(map[string]any)
-	for check, enabled := range schema {
-		if enabled.(bool) {
-			checks = append(checks, check)
-		}
+func (r *monitorResource) ImportState(
+	ctx context.Context,
+	req resource.ImportStateRequest,
+	resp *resource.ImportStateResponse,
+) {
+	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+}
+
+// MoveState lets a moved block turn a v3 ohdear_site into an ohdear_monitor.
+// Both stored the same attributes.
+func (r *monitorResource) MoveState(_ context.Context) []resource.StateMover {
+	return []resource.StateMover{{
+		StateMover: func(ctx context.Context, req resource.MoveStateRequest, resp *resource.MoveStateResponse) {
+			if req.SourceTypeName != "ohdear_site" {
+				return
+			}
+
+			if !strings.HasSuffix(req.SourceProviderAddress, "ohdearapp/ohdear") {
+				return
+			}
+
+			raw, err := req.SourceRawState.UnmarshalWithOpts(resp.TargetState.Schema.Type().TerraformType(ctx),
+				tfprotov6.UnmarshalOpts{ValueFromJSONOpts: tftypes.ValueFromJSONOpts{IgnoreUndefinedAttributes: true}})
+			if err != nil {
+				resp.Diagnostics.AddError("Could not read the ohdear_site state", err.Error())
+				return
+			}
+
+			resp.TargetState.Raw = raw
+		},
+	}}
+}
+
+// setFromMonitor copies what the API returned into the model. It only fills
+// the checks block when Terraform manages checks.
+func setFromMonitor(model *monitorModel, monitor *ohdear.Monitor) {
+	model.URL = types.StringValue(monitor.URL)
+	model.TeamID = types.Int64Value(int64(monitor.TeamID))
+
+	if len(model.Checks) == 0 {
+		model.Checks = []checksModel{}
+		return
 	}
 
-	return checks
+	model.Checks = []checksModel{checksFromMonitor(monitor)}
+}
+
+func monitorID(id types.String) (int, diag.Diagnostics) {
+	var diags diag.Diagnostics
+
+	parsed, err := strconv.Atoi(id.ValueString())
+	if err != nil {
+		diags.AddError("Invalid monitor ID", fmt.Sprintf("Oh Dear monitor IDs are numbers, got %q.", id.ValueString()))
+	}
+
+	return parsed, diags
 }

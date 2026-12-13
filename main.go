@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"flag"
+	"log"
 
-	"github.com/hashicorp/terraform-plugin-sdk/v2/plugin"
+	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 
+	"github.com/ohdearapp/terraform-provider-ohdear/internal"
 	"github.com/ohdearapp/terraform-provider-ohdear/internal/provider"
 )
 
@@ -20,9 +23,11 @@ func main() {
 	flag.BoolVar(&debug, "debug", false, "set to true to run the provider with support for debuggers")
 	flag.Parse()
 
-	plugin.Serve(&plugin.ServeOpts{
-		ProviderFunc: provider.New,
-		ProviderAddr: "registry.terraform.io/ohdearapp/ohdear",
-		Debug:        debug,
+	err := providerserver.Serve(context.Background(), provider.New(internal.Version), providerserver.ServeOpts{
+		Address: "registry.terraform.io/ohdearapp/ohdear",
+		Debug:   debug,
 	})
+	if err != nil {
+		log.Fatal(err.Error())
+	}
 }
