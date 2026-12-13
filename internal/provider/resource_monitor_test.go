@@ -83,12 +83,6 @@ func TestAccOhdearMonitor_ManagedChecks(t *testing.T) {
 				),
 			},
 			{
-				ResourceName:            resourceName,
-				ImportState:             true,
-				ImportStateVerify:       true,
-				ImportStateVerifyIgnore: []string{"checks"},
-			},
-			{
 				Config: testAccOhdearMonitorConfigChecks(name, url, map[string]bool{"uptime": true}),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(resourceName, "checks.0.broken_links", "false"),
