@@ -12,7 +12,7 @@
 //   - a URL can be monitored at most 10 times per team;
 //   - a PUT that leaves out send_report_to_emails empties that list;
 //   - changing the URL keeps the monitor. Checks that only fit https are
-//     removed for an http URL, and added, enabled, for an https URL;
+//     removed for an http URL. For an https URL they are added, and enabled;
 //   - a deleted monitor is only marked for deletion, and keeps answering 200
 //     with marked_for_deletion_at set. The real API removes it later in a job.
 package fakeohdear

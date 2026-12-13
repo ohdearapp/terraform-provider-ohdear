@@ -37,7 +37,7 @@ resource "ohdear_monitor" "uptime_only" {
 
 ### Optional
 
-- `checks` (Block List) The checks Terraform manages. A check this block can set but does not is turned off. Without this block, Terraform leaves every check alone, and a new monitor gets Oh Dear's default checks. Checks this block cannot set, such as lighthouse, domain and cron, are always left as they are in Oh Dear. Use at most one `checks` block. (see [below for nested schema](#nestedblock--checks))
+- `checks` (Block List) The checks Terraform manages. Each check in this block is off unless you set it to `true`. Without this block, Terraform leaves every check alone, and a new monitor gets Oh Dear's default checks. Checks this block cannot set, such as lighthouse, domain and cron, are always left as they are in Oh Dear. Use at most one `checks` block. (see [below for nested schema](#nestedblock--checks))
 - `team_id` (Number) ID of the team for this monitor. If not set, uses the `team_id` of the provider. Changing it replaces the monitor.
 
 ### Read-Only

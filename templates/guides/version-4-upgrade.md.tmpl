@@ -48,7 +48,7 @@ In version 3, a monitor without a `checks` block got a fixed set of checks. In v
 
 On your first plan with version 4, Terraform shows the `checks` block being removed from these monitors. That only changes the state. Nothing changes in Oh Dear.
 
-With a `checks` block, nothing changes: a check the block can set but does not is turned off.
+With a `checks` block, nothing changes. Each check in the block is off unless you set it to `true`.
 
 ## `performance` and `certificate_transparency` are removed
 

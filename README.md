@@ -34,7 +34,7 @@ resource "ohdear_monitor" "example" {
 }
 ```
 
-Without a `checks` block, Terraform leaves the checks alone, and a new monitor gets Oh Dear's default checks. With a `checks` block, Terraform manages the checks in it. A check the block can set but does not is turned off. Checks the block cannot set, such as lighthouse, domain and cron, are always left as they are in Oh Dear.
+Without a `checks` block, Terraform leaves the checks alone, and a new monitor gets Oh Dear's default checks. With a `checks` block, Terraform manages the checks in it. Each check in the block is off unless you set it to `true`. Checks the block cannot set, such as lighthouse, domain and cron, are always left as they are in Oh Dear.
 
 ```hcl
 resource "ohdear_monitor" "example" {

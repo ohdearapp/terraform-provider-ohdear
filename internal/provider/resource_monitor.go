@@ -127,7 +127,7 @@ func (r *monitorResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 		},
 		Blocks: map[string]schema.Block{
 			"checks": schema.ListNestedBlock{
-				MarkdownDescription: "The checks Terraform manages. A check this block can set but does not is turned off. " +
+				MarkdownDescription: "The checks Terraform manages. Each check in this block is off unless you set it to `true`. " +
 					"Without this block, Terraform leaves every check alone, and a new monitor gets Oh Dear's default " +
 					"checks. Checks this block cannot set, such as lighthouse, domain and cron, are always left as " +
 					"they are in Oh Dear. Use at most one `checks` block.",
