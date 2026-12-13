@@ -7,8 +7,8 @@
 //   - a new HTTP monitor gets every check type that fits its URL, then only the
 //     requested checks stay enabled (all default checks when none are given);
 //   - certificate_health and mixed_content only exist on https:// URLs;
-//   - the performance check follows the uptime check and cannot be switched on
-//     or off by itself;
+//   - the performance check follows the uptime check, and enabling or disabling
+//     it directly answers 422;
 //   - a URL can only be monitored once per team;
 //   - a deleted monitor answers 404 right away.
 package fakeohdear
@@ -233,6 +233,14 @@ func (s *Server) toggleCheck(enabled bool) http.HandlerFunc {
 			for _, check := range monitor.Checks {
 				if check.ID != id {
 					continue
+				}
+
+				if check.Type == "performance" {
+					writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
+						"message": "You cannot enable or disable performance checks directly.",
+					})
+
+					return
 				}
 
 				setEnabled(monitor, check, enabled)

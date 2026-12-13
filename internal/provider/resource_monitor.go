@@ -220,6 +220,12 @@ func resourceOhdearMonitorUpdate(ctx context.Context, d *schema.ResourceData, me
 			continue
 		}
 
+		// The performance check follows the uptime check. The API refuses to
+		// enable or disable it directly.
+		if check.Type == ohdear.PerformanceCheck {
+			continue
+		}
+
 		if check.Enabled {
 			if !slices.Contains(checksWanted, check.Type) {
 				if err := client.DisableCheck(check.ID); err != nil {

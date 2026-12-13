@@ -140,6 +140,34 @@ func TestAccOhdearMonitor_KeepsUnmanagedChecks(t *testing.T) {
 	})
 }
 
+// A stale state, from -refresh=false or a change made in the UI between plan
+// and apply, can say the performance check is on while uptime is off.
+func TestMonitorUpdateLeavesThePerformanceCheckToUptime(t *testing.T) {
+	testAccPreCheck(t)
+	client := testAccProvider.Meta().(*Config).client
+
+	monitor, err := client.AddMonitor("https://example.com/"+acctest.RandString(10), fakeTeamID, []string{"broken_links"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	d := resourceOhdearMonitor().Data(&terraform.InstanceState{
+		ID: strconv.Itoa(monitor.ID),
+		Attributes: map[string]string{
+			"url":                   monitor.URL,
+			"team_id":               strconv.Itoa(fakeTeamID),
+			"checks.#":              "1",
+			"checks.0.uptime":       "false",
+			"checks.0.performance":  "true",
+			"checks.0.broken_links": "true",
+		},
+	})
+
+	if diags := resourceOhdearMonitorUpdate(t.Context(), d, testAccProvider.Meta()); diags.HasError() {
+		t.Fatalf("%s: %s", diags[0].Summary, diags[0].Detail)
+	}
+}
+
 func TestAccOhdearMonitor_TeamID(t *testing.T) {
 	name := acctest.RandomWithPrefix("tf-acc-test")
 	url := "https://example.com/" + name
