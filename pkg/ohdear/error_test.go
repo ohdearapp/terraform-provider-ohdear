@@ -83,3 +83,25 @@ func TestErrorFromResponseWithoutJSONBody(t *testing.T) {
 	require.ErrorAs(t, err, &e)
 	assert.Equal(t, http.StatusBadGateway, e.Response.StatusCode())
 }
+
+func TestIsNotFoundIgnoresA404FromAProxy(t *testing.T) {
+	_, reset := mocklog()
+	t.Cleanup(reset)
+	t.Cleanup(httpmock.DeactivateAndReset)
+
+	httpmock.RegisterResponder("GET", "https://ohdear.test/api/monitors/1",
+		httpmock.NewJsonResponderOrPanic(http.StatusNotFound, map[string]any{"message": "Not found."}))
+	httpmock.RegisterResponder("GET", "https://ohdear.test/api/monitors/2",
+		httpmock.NewStringResponder(http.StatusNotFound, "<html>404</html>").
+			HeaderSet(http.Header{"Content-Type": {"text/html"}}))
+
+	client := NewClient("https://ohdear.test", "")
+	httpmock.ActivateNonDefault(client.GetClient())
+
+	_, err := client.GetMonitor(1)
+	assert.True(t, IsNotFound(err))
+
+	_, err = client.GetMonitor(2)
+	require.Error(t, err)
+	assert.False(t, IsNotFound(err))
+}

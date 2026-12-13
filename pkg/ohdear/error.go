@@ -30,11 +30,17 @@ func (e Error) Error() string {
 	return msg
 }
 
-// IsNotFound reports whether the API answered 404. It also does that for a
-// monitor that belongs to a team the token cannot access.
+// IsNotFound reports whether the Oh Dear API answered 404. The API also does
+// that for a monitor in a team the token cannot access. A 404 without the
+// API's JSON message comes from something in between, such as a proxy, and
+// does not count.
 func IsNotFound(err error) bool {
 	var apiErr *Error
 	if !errors.As(err, &apiErr) {
+		return false
+	}
+
+	if apiErr.Message == "" {
 		return false
 	}
 
