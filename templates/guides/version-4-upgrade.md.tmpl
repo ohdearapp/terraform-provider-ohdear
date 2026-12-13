@@ -13,6 +13,10 @@ Version 4 is built on HashiCorp's terraform-plugin-framework instead of the olde
 
 Version 4 needs Terraform 1.0 or later, or any OpenTofu version.
 
+## Provider settings must be known when you plan
+
+`api_token`, `api_url` and `team_id` in the `provider` block cannot come from another resource any more. Version 3 accepted that. Version 4 stops with "Unknown Oh Dear provider setting". Use a variable, or the `OHDEAR_TOKEN`, `OHDEAR_API_URL` and `OHDEAR_TEAM_ID` environment variables.
+
 ## `ohdear_site` is removed
 
 Use `ohdear_monitor`. It stores the same data, so you can move your state without touching the monitor in Oh Dear. Rename the resource type and add a `moved` block:
