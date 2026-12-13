@@ -1,7 +1,9 @@
 package ohdear
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/go-resty/resty/v2"
@@ -23,6 +25,17 @@ func (e Error) Error() string {
 	}
 
 	return fmt.Sprintf("%d: %s", e.Response.StatusCode(), e.Response.Status())
+}
+
+// IsNotFound reports whether the API answered 404. It also does that for a
+// monitor that belongs to a team the token cannot access.
+func IsNotFound(err error) bool {
+	var apiErr *Error
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+
+	return apiErr.Response.StatusCode() == http.StatusNotFound
 }
 
 func errorFromResponse(_ *resty.Client, r *resty.Response) error {

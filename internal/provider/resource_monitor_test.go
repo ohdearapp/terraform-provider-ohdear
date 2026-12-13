@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -168,6 +167,42 @@ func TestMonitorUpdateLeavesThePerformanceCheckToUptime(t *testing.T) {
 	}
 }
 
+func TestAccOhdearMonitor_DeletedOutsideTerraform(t *testing.T) {
+	name := acctest.RandomWithPrefix("tf-acc-test")
+	url := "https://example.com/" + name
+	resourceName := "ohdear_monitor." + name
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:          func() { testAccPreCheck(t) },
+		ProviderFactories: testAccProviderFactories,
+		CheckDestroy:      testAccCheckMonitorDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config:             testAccOhdearMonitorConfigBasic(name, url),
+				Check:              testAccDeleteMonitorOutsideTerraform(resourceName),
+				ExpectNonEmptyPlan: true,
+			},
+			{
+				Config: testAccOhdearMonitorConfigBasic(name, url),
+				Check:  testAccEnsureMonitorExists(resourceName),
+			},
+		},
+	})
+}
+
+func TestMonitorReadForgetsAMonitorTheAPIDoesNotKnow(t *testing.T) {
+	testAccPreCheck(t)
+
+	d := resourceOhdearMonitor().Data(&terraform.InstanceState{ID: "999999"})
+	if diags := resourceOhdearMonitorRead(t.Context(), d, testAccProvider.Meta()); diags.HasError() {
+		t.Fatalf("%s: %s", diags[0].Summary, diags[0].Detail)
+	}
+
+	if d.Id() != "" {
+		t.Fatalf("id is %q, want it removed from the state", d.Id())
+	}
+}
+
 func TestAccOhdearMonitor_TeamID(t *testing.T) {
 	name := acctest.RandomWithPrefix("tf-acc-test")
 	url := "https://example.com/" + name
@@ -232,16 +267,15 @@ func TestAccOhdearMonitor_HTTPDefaults(t *testing.T) {
 func doesMonitorExist(strID string) (bool, error) {
 	client := testAccProvider.Meta().(*Config).client
 	id, _ := strconv.Atoi(strID)
-	if _, err := client.GetMonitor(id); err != nil {
-		var e *ohdear.Error
-		if errors.As(err, &e) && e.Response.StatusCode() == 404 {
-			return false, nil
-		}
-
+	monitor, err := client.GetMonitor(id)
+	if ohdear.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
 		return false, err
 	}
 
-	return true, nil
+	return monitor.MarkedForDeletionAt == "", nil
 }
 
 func testAccCheckMonitorDestroy(s *terraform.State) error {
@@ -328,6 +362,15 @@ func testAccEnsureChecksDisabled(name string, checksWanted []string) resource.Te
 		}
 
 		return nil
+	}
+}
+
+func testAccDeleteMonitorOutsideTerraform(name string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		client := testAccProvider.Meta().(*Config).client
+		monitorID, _ := strconv.Atoi(s.RootModule().Resources[name].Primary.ID)
+
+		return client.RemoveMonitor(monitorID)
 	}
 }
 

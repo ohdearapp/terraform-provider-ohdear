@@ -7,6 +7,10 @@ type Monitor struct {
 	URL    string
 	TeamID int `json:"team_id"`
 	Checks []Check
+
+	// MarkedForDeletionAt is set once the monitor is deleted. The API keeps
+	// returning it until a queued job removes it.
+	MarkedForDeletionAt string `json:"marked_for_deletion_at"`
 }
 
 func (c *Client) GetMonitor(id int) (*Monitor, error) {

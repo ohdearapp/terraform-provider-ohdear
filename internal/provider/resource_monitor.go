@@ -161,8 +161,21 @@ func resourceOhdearMonitorRead(_ context.Context, d *schema.ResourceData, meta a
 
 	client := meta.(*Config).client
 	monitor, err := client.GetMonitor(id)
+	if ohdear.IsNotFound(err) {
+		log.Printf("[WARN] Monitor %d was not found in Oh Dear, removing it from the state\n", id)
+		d.SetId("")
+
+		return nil
+	}
 	if err != nil {
 		return diagErrorf(err, "Could not find monitor %d in Oh Dear", id)
+	}
+
+	if monitor.MarkedForDeletionAt != "" {
+		log.Printf("[WARN] Monitor %d is being deleted in Oh Dear, removing it from the state\n", id)
+		d.SetId("")
+
+		return nil
 	}
 
 	checks := checkStateMapFromMonitor(monitor)
@@ -190,7 +203,11 @@ func resourceOhdearMonitorDelete(_ context.Context, d *schema.ResourceData, meta
 	}
 
 	client := meta.(*Config).client
-	if err = client.RemoveMonitor(id); err != nil {
+	err = client.RemoveMonitor(id)
+	if ohdear.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
 		return diagErrorf(err, "Could not remove monitor %d from Oh Dear", id)
 	}
 
