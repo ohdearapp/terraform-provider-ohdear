@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -151,11 +152,7 @@ func stringOrEnv(value types.String, env, fallback string) string {
 		return value.ValueString()
 	}
 
-	if fromEnv := os.Getenv(env); fromEnv != "" {
-		return fromEnv
-	}
-
-	return fallback
+	return cmp.Or(os.Getenv(env), fallback)
 }
 
 func int64OrEnv(value types.Int64, env string) (int64, error) {
