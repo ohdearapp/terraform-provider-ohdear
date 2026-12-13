@@ -22,6 +22,7 @@ func NewClient(baseURL, token string) *Client {
 	client.SetError(&Error{})
 	client.OnAfterResponse(errorFromResponse)
 
+	client.SetTimeout(time.Minute)
 	client.SetRetryCount(3)
 	client.SetRetryWaitTime(5 * time.Second)
 	client.SetRetryMaxWaitTime(20 * time.Second)
