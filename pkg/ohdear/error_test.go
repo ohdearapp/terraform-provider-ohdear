@@ -15,11 +15,12 @@ func TestError(t *testing.T) {
 		err := &Error{
 			Message: "test error",
 			Errors: map[string][]string{
-				"foo": {"bar", "baz"},
+				"url":  {"bar", "baz"},
+				"type": {"qux"},
 			},
 		}
 
-		require.EqualError(t, err, "test error\nfoo: bar baz")
+		require.EqualError(t, err, "test error\ntype: qux\nurl: bar baz")
 	})
 
 	t.Run("error with no errors", func(t *testing.T) {
@@ -34,13 +35,13 @@ func TestError(t *testing.T) {
 		err := &Error{
 			Response: &resty.Response{
 				RawResponse: &http.Response{
-					Status:     "Unauthorized",
+					Status:     "401 Unauthorized",
 					StatusCode: 401,
 				},
 			},
 		}
 
-		require.EqualError(t, err, "401: Unauthorized")
+		require.EqualError(t, err, "401 Unauthorized")
 	})
 }
 

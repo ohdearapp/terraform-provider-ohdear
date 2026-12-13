@@ -3,7 +3,9 @@ package ohdear
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/go-resty/resty/v2"
@@ -16,15 +18,16 @@ type Error struct {
 }
 
 func (e Error) Error() string {
-	if e.Message != "" {
-		msg := e.Message
-		for key, err := range e.Errors {
-			msg = fmt.Sprintf("%s\n%s: %s", msg, key, strings.Join(err, " "))
-		}
-		return msg
+	if e.Message == "" {
+		return e.Response.Status()
 	}
 
-	return fmt.Sprintf("%d: %s", e.Response.StatusCode(), e.Response.Status())
+	msg := e.Message
+	for _, key := range slices.Sorted(maps.Keys(e.Errors)) {
+		msg = fmt.Sprintf("%s\n%s: %s", msg, key, strings.Join(e.Errors[key], " "))
+	}
+
+	return msg
 }
 
 // IsNotFound reports whether the API answered 404. It also does that for a
