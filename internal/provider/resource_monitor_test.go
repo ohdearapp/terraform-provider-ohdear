@@ -249,6 +249,21 @@ func TestAccOhdearMonitor_URLMustBeAnHTTPURLWithAHost(t *testing.T) {
 	}
 }
 
+func TestAccOhdearMonitor_ImportOfAnUnknownID(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config:        testAccOhdearMonitorConfigBasic("x", "https://example.com/import"),
+				ResourceName:  "ohdear_monitor.x",
+				ImportState:   true,
+				ImportStateId: "999999",
+				ExpectError:   regexp.MustCompile(`Check the monitor ID`),
+			},
+		},
+	})
+}
+
 func TestAccOhdearMonitor_DeletedOutsideTerraform(t *testing.T) {
 	for _, purged := range []bool{false, true} {
 		t.Run(fmt.Sprintf("purged=%t", purged), func(t *testing.T) {

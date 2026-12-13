@@ -294,6 +294,14 @@ func (r *monitorResource) forgetIfDeleted(
 	id int,
 	teamID int64,
 ) {
+	// Right after an import, the state only holds the ID.
+	if teamID == 0 {
+		resp.Diagnostics.AddError(fmt.Sprintf("Could not find monitor %d in Oh Dear", id),
+			"Oh Dear answered 404. Check the monitor ID, and that api_token belongs to the monitor's team.")
+
+		return
+	}
+
 	me, err := r.data.client.GetMe(ctx)
 	if err != nil {
 		resp.Diagnostics.AddError(fmt.Sprintf("Could not check access to monitor %d in Oh Dear", id), err.Error())
