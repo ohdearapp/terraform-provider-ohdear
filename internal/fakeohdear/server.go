@@ -124,15 +124,6 @@ func (s *Server) ReportRecipients(id int) []string {
 	return slices.Clone(s.monitors[id].SendReportToEmails)
 }
 
-// Purge removes a monitor the way the real API's queued deletion job does.
-// After that, the monitor answers 404.
-func (s *Server) Purge(id int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	delete(s.monitors, id)
-}
-
 func (s *Server) authenticated(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+s.Token {

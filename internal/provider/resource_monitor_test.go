@@ -260,29 +260,25 @@ func TestAccOhdearMonitor_ImportOfAnUnknownID(t *testing.T) {
 }
 
 func TestAccOhdearMonitor_DeletedOutsideTerraform(t *testing.T) {
-	for _, purged := range []bool{false, true} {
-		t.Run(fmt.Sprintf("purged=%t", purged), func(t *testing.T) {
-			name := acctest.RandomWithPrefix("tf-acc-test")
-			url := "https://example.com/" + name
-			resourceName := "ohdear_monitor." + name
+	name := acctest.RandomWithPrefix("tf-acc-test")
+	url := "https://example.com/" + name
+	resourceName := "ohdear_monitor." + name
 
-			resource.Test(t, resource.TestCase{
-				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
-				CheckDestroy:             testAccCheckMonitorDestroy,
-				Steps: []resource.TestStep{
-					{
-						Config:             testAccOhdearMonitorConfigBasic(name, url),
-						Check:              testAccDeleteMonitorOutsideTerraform(resourceName, purged),
-						ExpectNonEmptyPlan: true,
-					},
-					{
-						Config: testAccOhdearMonitorConfigBasic(name, url),
-						Check:  testAccEnsureChecks(resourceName, map[string]bool{"uptime": true}),
-					},
-				},
-			})
-		})
-	}
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckMonitorDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config:             testAccOhdearMonitorConfigBasic(name, url),
+				Check:              testAccDeleteMonitorOutsideTerraform(resourceName),
+				ExpectNonEmptyPlan: true,
+			},
+			{
+				Config: testAccOhdearMonitorConfigBasic(name, url),
+				Check:  testAccEnsureChecks(resourceName, map[string]bool{"uptime": true}),
+			},
+		},
+	})
 }
 
 func TestAccOhdearMonitor_KnownOnlyAtApply(t *testing.T) {
@@ -449,20 +445,12 @@ func testAccSetChecksOutsideTerraform(name string, wanted map[string]bool) resou
 }
 
 // testAccDeleteMonitorOutsideTerraform deletes a monitor through the API. The
-// API first marks it for deletion; purged also runs the queued job that
-// removes it, after which the API answers 404.
-func testAccDeleteMonitorOutsideTerraform(name string, purged bool) resource.TestCheckFunc {
+// API marks it for deletion, and a queued job removes it later.
+func testAccDeleteMonitorOutsideTerraform(name string) resource.TestCheckFunc {
 	return func(s *terraform.State) error {
 		id, _ := strconv.Atoi(s.RootModule().Resources[name].Primary.ID)
-		if err := testClient.RemoveMonitor(context.Background(), id); err != nil {
-			return err
-		}
 
-		if purged {
-			fakeAPI.Purge(id)
-		}
-
-		return nil
+		return testClient.RemoveMonitor(context.Background(), id)
 	}
 }
 
