@@ -56,11 +56,20 @@ func TestReadKeepsAMonitorInATeamTheTokenCannotAccess(t *testing.T) {
 }
 
 func TestMoveStateTurnsAnOhdearSiteIntoAMonitor(t *testing.T) {
+	// OpenTofu 1.10 up to 1.12.3 sends only the provider's local name.
+	for _, address := range []string{"registry.terraform.io/ohdearapp/ohdear", "ohdear"} {
+		testMoveState(t, address)
+	}
+}
+
+func testMoveState(t *testing.T, address string) {
+	t.Helper()
+
 	r, state := testMonitorResource(t)
 
 	req := resource.MoveStateRequest{
 		SourceTypeName:        "ohdear_site",
-		SourceProviderAddress: "registry.terraform.io/ohdearapp/ohdear",
+		SourceProviderAddress: address,
 		SourceRawState: &tfprotov6.RawState{JSON: []byte(`{
 			"id": "12", "url": "https://example.com", "team_id": 4242,
 			"checks": [{"uptime": true, "broken_links": false, "certificate_health": true,

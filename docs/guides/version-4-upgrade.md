@@ -32,7 +32,7 @@ moved {
 }
 ```
 
-A `moved` block between two resource types needs Terraform 1.8 or later. You can also remove the old resource from the state and import the monitor again. 1234 is the monitor ID, the number in the monitor's URL in Oh Dear.
+A `moved` block between two resource types needs Terraform 1.8 or later, or OpenTofu 1.10 or later. You can also remove the old resource from the state and import the monitor again. 1234 is the monitor ID, the number in the monitor's URL in Oh Dear.
 
 ```sh
 terraform state rm ohdear_site.example

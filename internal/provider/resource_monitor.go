@@ -423,15 +423,12 @@ func (r *monitorResource) ImportState(
 }
 
 // MoveState lets a moved block turn a v3 ohdear_site into an ohdear_monitor.
-// Both stored the same attributes.
+// The two stored the same attributes, except for the performance and
+// certificate_transparency checks. IgnoreUndefinedAttributes drops those two.
 func (r *monitorResource) MoveState(_ context.Context) []resource.StateMover {
 	return []resource.StateMover{{
 		StateMover: func(ctx context.Context, req resource.MoveStateRequest, resp *resource.MoveStateResponse) {
 			if req.SourceTypeName != "ohdear_site" {
-				return
-			}
-
-			if !strings.HasSuffix(req.SourceProviderAddress, "ohdearapp/ohdear") {
 				return
 			}
 
