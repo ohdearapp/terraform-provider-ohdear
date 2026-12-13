@@ -265,7 +265,7 @@ func (r *monitorResource) Read(ctx context.Context, req resource.ReadRequest, re
 
 	monitor, err := r.data.client.GetMonitor(ctx, id)
 	if ohdear.IsNotFound(err) {
-		resp.Diagnostics.Append(r.forgetIfDeleted(ctx, resp, id, state.TeamID.ValueInt64())...)
+		r.forgetIfDeleted(ctx, resp, id, state.TeamID.ValueInt64())
 		return
 	}
 	if err != nil {
@@ -293,27 +293,23 @@ func (r *monitorResource) forgetIfDeleted(
 	resp *resource.ReadResponse,
 	id int,
 	teamID int64,
-) diag.Diagnostics {
-	var diags diag.Diagnostics
-
+) {
 	me, err := r.data.client.GetMe(ctx)
 	if err != nil {
-		diags.AddError(fmt.Sprintf("Could not check access to monitor %d in Oh Dear", id), err.Error())
-		return diags
+		resp.Diagnostics.AddError(fmt.Sprintf("Could not check access to monitor %d in Oh Dear", id), err.Error())
+		return
 	}
 
 	if !me.CanAccessMonitor(int(teamID), id) {
-		diags.AddError(fmt.Sprintf("Could not read monitor %d from Oh Dear", id), fmt.Sprintf(
+		resp.Diagnostics.AddError(fmt.Sprintf("Could not read monitor %d from Oh Dear", id), fmt.Sprintf(
 			"Oh Dear answered 404, and the API token cannot access the monitor in team %d. "+
 				"Check that api_token belongs to that team.", teamID))
 
-		return diags
+		return
 	}
 
 	tflog.Warn(ctx, "The monitor was not found in Oh Dear, removing it from the state", map[string]any{"id": id})
 	resp.State.RemoveResource(ctx)
-
-	return diags
 }
 
 func (r *monitorResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
