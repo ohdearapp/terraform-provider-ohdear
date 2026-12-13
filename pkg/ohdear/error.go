@@ -43,7 +43,13 @@ func errorFromResponse(_ *resty.Client, r *resty.Response) error {
 		return nil
 	}
 
-	err := r.Error().(*Error)
-	err.Response = r
-	return err
+	// resty only fills the error object from a JSON or XML body. A proxy or
+	// load balancer can answer with an HTML page instead.
+	apiErr, ok := r.Error().(*Error)
+	if !ok {
+		apiErr = &Error{}
+	}
+	apiErr.Response = r
+
+	return apiErr
 }

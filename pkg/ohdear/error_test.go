@@ -63,3 +63,22 @@ func TestErrorFromResponse(t *testing.T) {
 	require.ErrorAs(t, err, &e)
 	assert.Equal(t, 404, e.Response.StatusCode())
 }
+
+func TestErrorFromResponseWithoutJSONBody(t *testing.T) {
+	_, reset := mocklog()
+	t.Cleanup(reset)
+	t.Cleanup(httpmock.DeactivateAndReset)
+
+	httpmock.RegisterResponder("GET", "https://ohdear.test/api/monitors/1",
+		httpmock.NewStringResponder(http.StatusBadGateway, "<html>502 Bad Gateway</html>").
+			HeaderSet(http.Header{"Content-Type": {"text/html"}}))
+
+	client := NewClient("https://ohdear.test", "")
+	httpmock.ActivateNonDefault(client.GetClient())
+
+	_, err := client.R().Get("/api/monitors/1")
+
+	var e *Error
+	require.ErrorAs(t, err, &e)
+	assert.Equal(t, http.StatusBadGateway, e.Response.StatusCode())
+}
