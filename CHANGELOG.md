@@ -1,5 +1,24 @@
 # Changelog
 
+## [4.0.0](https://github.com/ohdearapp/terraform-provider-ohdear/compare/v3.1.2...v4.0.0) (2026-12-13)
+
+Read the [upgrade guide](https://registry.terraform.io/providers/ohdearapp/ohdear/latest/docs/guides/version-4-upgrade) before you upgrade.
+
+### ⚠ BREAKING CHANGES
+
+* `ohdear_site` is removed. Use `ohdear_monitor`; a `moved` block (Terraform 1.8+ or OpenTofu 1.10+) or `terraform import` moves the state without touching the monitor in Oh Dear.
+* Without a `checks` block, Terraform no longer manages checks. A new monitor gets Oh Dear's default checks, and an existing monitor keeps its checks.
+* The `performance` and `certificate_transparency` attributes are removed from the `checks` block.
+* A new `url` updates the monitor in place instead of replacing it.
+* `certificate_health` or `mixed_content` on an `http://` url is an error.
+* `team_id = 0` is an error. Leave `team_id` out to use the provider's team.
+* `api_token`, `api_url` and `team_id` in the `provider` block must be known at plan time.
+* Version 4 needs Terraform 1.0 or later.
+
+### Features
+
+* move the provider to terraform-plugin-framework and protocol 6 ([c7cb321](https://github.com/ohdearapp/terraform-provider-ohdear/commit/c7cb321e38852d89d07ce69fd98a4eba809d1afb))
+
 ## [3.1.2](https://github.com/ohdearapp/terraform-provider-ohdear/compare/v3.1.1...v3.1.2) (2026-12-13)
 
 
