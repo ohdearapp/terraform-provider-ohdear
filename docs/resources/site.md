@@ -15,7 +15,7 @@ description: |-
 ```terraform
 resource "ohdear_site" "test" {
   url = "https://example.com"
-  # all checks are enabled
+  # uptime and broken links, plus certificate health and mixed content for https
 }
 
 resource "ohdear_site" "uptime-only" {
@@ -37,7 +37,7 @@ resource "ohdear_site" "uptime-only" {
 
 ### Optional
 
-- `checks` (Block List, Max: 1) Set the checks enabled for the site. If block is not present, it will enable all checks. (see [below for nested schema](#nestedblock--checks))
+- `checks` (Block List, Max: 1) Set the checks enabled for the site. Without this block, a new site gets the uptime and broken_links checks, plus certificate_health and mixed_content for an https url. Checks this block cannot set, such as lighthouse, domain and cron, are left as they are in Oh Dear. (see [below for nested schema](#nestedblock--checks))
 - `team_id` (Number) ID of the team for this site. If not set, will use `team_id` configured in provider.
 
 ### Read-Only

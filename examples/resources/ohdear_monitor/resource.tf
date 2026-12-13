@@ -1,4 +1,4 @@
-# All checks are on.
+# Uptime and broken links, plus certificate health and mixed content for https.
 resource "ohdear_monitor" "example" {
   url = "https://example.com"
 }

@@ -38,11 +38,13 @@ func resourceOhdearMonitor() *schema.Resource {
 				Description: "ID of the team for this monitor. If not set, will use `team_id` configured in provider.",
 			},
 			"checks": {
-				Type:        schema.TypeList,
-				Description: "Set the checks enabled for the monitor. If block is not present, it will enable all checks.",
-				Optional:    true,
-				Computed:    true,
-				MaxItems:    1,
+				Type: schema.TypeList,
+				Description: "Set the checks enabled for the monitor. Without this block, a new monitor gets the " +
+					"uptime and broken_links checks, plus certificate_health and mixed_content for an https url. " +
+					"Checks this block cannot set, such as lighthouse, domain and cron, are left as they are in Oh Dear.",
+				Optional: true,
+				Computed: true,
+				MaxItems: 1,
 				Elem: &schema.Resource{
 					Schema: map[string]*schema.Schema{
 						ohdear.UptimeCheck: {

@@ -14,8 +14,9 @@ func resourceOhdearSite() *schema.Resource {
 	r.Schema["url"].Description = "URL of the site to be checked."
 	r.Schema["team_id"].Description = "ID of the team for this site. " +
 		"If not set, will use `team_id` configured in provider."
-	r.Schema["checks"].Description = "Set the checks enabled for the site. " +
-		"If block is not present, it will enable all checks."
+	r.Schema["checks"].Description = "Set the checks enabled for the site. Without this block, a new site gets the " +
+		"uptime and broken_links checks, plus certificate_health and mixed_content for an https url. " +
+		"Checks this block cannot set, such as lighthouse, domain and cron, are left as they are in Oh Dear."
 
 	return r
 }
