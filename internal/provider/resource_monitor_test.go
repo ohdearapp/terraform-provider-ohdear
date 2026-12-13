@@ -203,6 +203,38 @@ func TestMonitorReadForgetsAMonitorTheAPIDoesNotKnow(t *testing.T) {
 	}
 }
 
+func TestAccOhdearMonitor_KnownOnlyAtApply(t *testing.T) {
+	name := acctest.RandomWithPrefix("tf-acc-test")
+	url := "https://example.com/" + name
+	resourceName := "ohdear_monitor." + name
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:          func() { testAccPreCheck(t) },
+		ProviderFactories: testAccProviderFactories,
+		CheckDestroy:      testAccCheckMonitorDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: fmt.Sprintf(`
+resource "terraform_data" "monitor" {
+  input = { url = "%s", team_id = %s }
+}
+
+resource "ohdear_monitor" "%s" {
+  url     = terraform_data.monitor.output.url
+  team_id = terraform_data.monitor.output.team_id
+}
+`, url, teamID, name),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceName, "url", url),
+					resource.TestCheckResourceAttr(resourceName, "team_id", teamID),
+					resource.TestCheckResourceAttr(resourceName, "checks.0.mixed_content", "true"),
+					testAccEnsureChecksEnabled(resourceName, []string{"uptime", "mixed_content"}),
+				),
+			},
+		},
+	})
+}
+
 func TestAccOhdearMonitor_TeamID(t *testing.T) {
 	name := acctest.RandomWithPrefix("tf-acc-test")
 	url := "https://example.com/" + name

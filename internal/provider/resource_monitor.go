@@ -113,6 +113,16 @@ func getMonitorID(d *schema.ResourceData) (int, error) {
 func resourceOhdearMonitorDiff(_ context.Context, d *schema.ResourceDiff, meta any) error {
 	checks := d.Get("checks").([]any)
 	if len(checks) == 0 {
+		// The default checks depend on the URL scheme. A URL that is only known
+		// at apply time leaves them unknown until then.
+		if !d.NewValueKnown("url") {
+			if err := d.SetNewComputed("checks"); err != nil {
+				return fmt.Errorf("could not set checks: %w", err)
+			}
+
+			return nil
+		}
+
 		isHTTPS := strings.HasPrefix(d.Get("url").(string), "https")
 		checks = append(checks, map[string]bool{
 			ohdear.UptimeCheck:            true,
@@ -127,10 +137,11 @@ func resourceOhdearMonitorDiff(_ context.Context, d *schema.ResourceDiff, meta a
 		}
 	}
 
-	// set team_id from provider default if not provided
-	if d.Get("team_id") == 0 {
+	// Use the provider's team_id when none is set. A team_id that is only known
+	// at apply time is set, so it must not get the default.
+	if d.Get("team_id") == 0 && d.GetRawConfig().GetAttr("team_id").IsKnown() {
 		if err := d.SetNew("team_id", meta.(*Config).teamID); err != nil {
-			return fmt.Errorf("could not team_id: %w", err)
+			return fmt.Errorf("could not set team_id: %w", err)
 		}
 	}
 
