@@ -161,12 +161,8 @@ func (r *monitorResource) ValidateConfig(
 	req resource.ValidateConfigRequest,
 	resp *resource.ValidateConfigResponse,
 ) {
-	// A dynamic checks block can be unknown until apply, so it is read as a
-	// list first. The whole model cannot hold an unknown list.
 	var url types.String
-	var checksList types.List
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("url"), &url)...)
-	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("checks"), &checksList)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -175,24 +171,15 @@ func (r *monitorResource) ValidateConfig(
 		return
 	}
 
-	if checksList.IsUnknown() {
-		return
-	}
+	// A checks block that is missing, or unknown until apply, reads as null here.
+	for _, name := range []string{ohdear.CertificateHealthCheck, ohdear.MixedContentCheck} {
+		checkPath := path.Root("checks").AtListIndex(0).AtName(name)
 
-	var blocks []checksModel
-	resp.Diagnostics.Append(checksList.ElementsAs(ctx, &blocks, false)...)
-	if len(blocks) == 0 {
-		return
-	}
-
-	checks := blocks[0]
-	for name, value := range map[string]types.Bool{
-		ohdear.CertificateHealthCheck: checks.CertificateHealth,
-		ohdear.MixedContentCheck:      checks.MixedContent,
-	} {
-		if value.ValueBool() {
-			resp.Diagnostics.AddAttributeError(path.Root("checks").AtListIndex(0).AtName(name),
-				"Check needs an https url", fmt.Sprintf("Oh Dear can only run the %s check on an https url.", name))
+		var enabled types.Bool
+		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, checkPath, &enabled)...)
+		if enabled.ValueBool() {
+			resp.Diagnostics.AddAttributeError(checkPath, "Check needs an https url",
+				fmt.Sprintf("Oh Dear can only run the %s check on an https url.", name))
 		}
 	}
 }
