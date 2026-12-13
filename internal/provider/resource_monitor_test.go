@@ -14,6 +14,8 @@ import (
 	"github.com/ohdearapp/terraform-provider-ohdear/pkg/ohdear"
 )
 
+var teamID string
+
 func TestAccOhdearMonitor(t *testing.T) {
 	name := acctest.RandomWithPrefix("tf-acc-test")
 	url := "https://example.com/" + name
@@ -190,7 +192,7 @@ func doesMonitorExist(strID string) (bool, error) {
 
 func testAccCheckMonitorDestroy(s *terraform.State) error {
 	for _, rs := range s.RootModule().Resources {
-		if rs.Type != "ohdear_monitor" {
+		if !strings.HasPrefix(rs.Type, "ohdear_") {
 			continue
 		}
 
@@ -224,6 +226,67 @@ func testAccEnsureMonitorExists(name string) resource.TestCheckFunc {
 
 		return nil
 	}
+}
+
+func testAccEnsureChecksEnabled(name string, checksWanted []string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		client := testAccProvider.Meta().(*Config).client
+
+		missingErr := fmt.Errorf("resource not found: %s", name)
+		rs, ok := s.RootModule().Resources[name]
+		if !ok {
+			return missingErr
+		}
+		monitorID, _ := strconv.Atoi(rs.Primary.ID)
+		monitor, _ := client.GetMonitor(monitorID)
+
+		for _, check := range checksWanted {
+			enabled := isCheckEnabled(monitor, check)
+			if !enabled {
+				return fmt.Errorf("Check %s not enabled for monitor %s", check, name)
+			}
+		}
+
+		return nil
+	}
+}
+
+// TODO: merge with enabled (take map of boolean to check all at once)
+func testAccEnsureChecksDisabled(name string, checksWanted []string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		client := testAccProvider.Meta().(*Config).client
+
+		rs, ok := s.RootModule().Resources[name]
+		if !ok {
+			return fmt.Errorf("resource not found: %s", name)
+		}
+
+		monitorID, _ := strconv.Atoi(rs.Primary.ID)
+		monitor, err := client.GetMonitor(monitorID)
+		if err != nil {
+			return err
+		}
+
+		for _, check := range checksWanted {
+			if isCheckEnabled(monitor, check) {
+				return fmt.Errorf("check %s not enabled for monitor %s", check, name)
+			}
+		}
+
+		return nil
+	}
+}
+
+// isCheckEnabled checks the monitor retrieved from OhDear to see whether the
+// specified check is present and enabled
+func isCheckEnabled(monitor *ohdear.Monitor, checkName string) bool {
+	for _, aCheck := range monitor.Checks {
+		if aCheck.Type == checkName && aCheck.Enabled == true {
+			return true
+		}
+	}
+
+	return false
 }
 
 // Configs

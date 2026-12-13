@@ -242,3 +242,15 @@ func checkStateMapFromMonitor(monitor *ohdear.Monitor) map[string]bool {
 
 	return result
 }
+
+func checksWanted(d *schema.ResourceData) []string {
+	checks := []string{}
+	schema := d.Get("checks").([]any)[0].(map[string]any)
+	for check, enabled := range schema {
+		if enabled.(bool) {
+			checks = append(checks, check)
+		}
+	}
+
+	return checks
+}
