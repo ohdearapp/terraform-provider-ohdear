@@ -98,10 +98,10 @@ func TestIsNotFoundIgnoresA404FromAProxy(t *testing.T) {
 	client := NewClient("https://ohdear.test", "")
 	httpmock.ActivateNonDefault(client.GetClient())
 
-	_, err := client.GetMonitor(1)
+	_, err := client.GetMonitor(t.Context(), 1)
 	assert.True(t, IsNotFound(err))
 
-	_, err = client.GetMonitor(2)
+	_, err = client.GetMonitor(t.Context(), 2)
 	require.Error(t, err)
 	assert.False(t, IsNotFound(err))
 }

@@ -10,6 +10,9 @@
 //   - the performance check follows the uptime check, and enabling or disabling
 //     it directly answers 422;
 //   - a URL can be monitored at most 10 times per team;
+//   - a PUT that leaves out send_report_to_emails empties that list;
+//   - changing the URL keeps the monitor. Checks that only fit https are
+//     removed for an http URL. For an https URL they are added, and enabled;
 //   - a deleted monitor is only marked for deletion, and keeps answering 200
 //     with marked_for_deletion_at set. The real API removes it later in a job.
 package fakeohdear
@@ -17,6 +20,7 @@ package fakeohdear
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -58,7 +62,8 @@ type Monitor struct {
 	URL    string   `json:"url"`
 	Checks []*Check `json:"checks"`
 
-	MarkedForDeletionAt *string `json:"marked_for_deletion_at"`
+	SendReportToEmails  []string `json:"send_report_to_emails"`
+	MarkedForDeletionAt *string  `json:"marked_for_deletion_at"`
 }
 
 type Server struct {
@@ -81,6 +86,7 @@ func New(token string, teamID int) *Server {
 	mux.HandleFunc("GET /api/me", s.me)
 	mux.HandleFunc("POST /api/monitors", s.createMonitor)
 	mux.HandleFunc("GET /api/monitors/{id}", s.getMonitor)
+	mux.HandleFunc("PUT /api/monitors/{id}", s.updateMonitor)
 	mux.HandleFunc("DELETE /api/monitors/{id}", s.deleteMonitor)
 	mux.HandleFunc("POST /api/checks/{id}/enable", s.toggleCheck(true))
 	mux.HandleFunc("POST /api/checks/{id}/disable", s.toggleCheck(false))
@@ -99,6 +105,23 @@ func (s *Server) UnexpectedRequests() []string {
 	defer s.mu.Unlock()
 
 	return slices.Clone(s.unexpected)
+}
+
+// SetReportRecipients sets who gets the monitor's report, the way a user
+// does in the Oh Dear UI.
+func (s *Server) SetReportRecipients(id int, emails []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.monitors[id].SendReportToEmails = emails
+}
+
+// ReportRecipients returns who gets the monitor's report.
+func (s *Server) ReportRecipients(id int) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return slices.Clone(s.monitors[id].SendReportToEmails)
 }
 
 func (s *Server) authenticated(next http.Handler) http.Handler {
@@ -136,6 +159,69 @@ func (s *Server) getMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, monitor)
+}
+
+func (s *Server) updateMonitor(w http.ResponseWriter, r *http.Request) {
+	monitor, ok := s.monitors[pathID(r)]
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+
+	var body map[string]any
+	var emails struct {
+		SendReportToEmails []string `json:"send_report_to_emails"`
+	}
+	raw, _ := io.ReadAll(r.Body)
+	if json.Unmarshal(raw, &body) != nil || json.Unmarshal(raw, &emails) != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid JSON"})
+		return
+	}
+
+	errs := map[string][]string{}
+	for _, field := range []string{"type", "team_id"} {
+		if _, sent := body[field]; sent {
+			errs[field] = []string{"The " + field + " field must be missing."}
+		}
+	}
+	url, _ := body["url"].(string)
+	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+		errs["url"] = []string{"The url field must be a valid URL."}
+	}
+	if len(errs) > 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "The given data was invalid.", "errors": errs})
+		return
+	}
+
+	monitor.URL = url
+	monitor.SendReportToEmails = append([]string{}, emails.SendReportToEmails...)
+	s.attachChecksForURL(monitor)
+
+	writeJSON(w, http.StatusOK, monitor)
+}
+
+// attachChecksForURL mirrors Monitor::attachAppropriateChecks() for the checks
+// that depend on the URL scheme.
+func (s *Server) attachChecksForURL(monitor *Monitor) {
+	https := strings.HasPrefix(monitor.URL, "https://")
+
+	monitor.Checks = slices.DeleteFunc(monitor.Checks, func(check *Check) bool {
+		return !https && slices.Contains(httpsOnlyChecks, check.Type)
+	})
+
+	if !https {
+		return
+	}
+
+	for _, checkType := range httpsOnlyChecks {
+		has := slices.ContainsFunc(monitor.Checks, func(check *Check) bool { return check.Type == checkType })
+		if has {
+			continue
+		}
+
+		monitor.Checks = append(monitor.Checks, &Check{ID: s.nextID, Type: checkType, Enabled: true})
+		s.nextID++
+	}
 }
 
 func (s *Server) deleteMonitor(w http.ResponseWriter, r *http.Request) {
@@ -230,7 +316,7 @@ func invalidChecks(checks *[]string) map[string][]string {
 // newMonitor attaches every check type that fits the URL, all enabled, the way
 // Monitor::attachAppropriateChecks() does in the real API.
 func (s *Server) newMonitor(url string, teamID int) *Monitor {
-	monitor := &Monitor{ID: s.nextID, TeamID: teamID, Type: "http", URL: url}
+	monitor := &Monitor{ID: s.nextID, TeamID: teamID, Type: "http", URL: url, SendReportToEmails: []string{}}
 	s.nextID++
 
 	for _, checkType := range httpCheckTypes {

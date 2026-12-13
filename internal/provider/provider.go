@@ -1,76 +1,174 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"strings"
+	"os"
+	"regexp"
+	"strconv"
 
-	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
-	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
-	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/provider"
+	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 
-	"github.com/ohdearapp/terraform-provider-ohdear/internal"
 	"github.com/ohdearapp/terraform-provider-ohdear/pkg/ohdear"
 )
 
-func init() {
-	schema.DescriptionKind = schema.StringMarkdown
+const urlMessage = "must be an http:// or https:// URL with a host"
 
-	// add defaults on to the exported descriptions if present
-	schema.SchemaDescriptionBuilder = func(s *schema.Schema) string {
-		desc := s.Description
-		if s.Default != nil {
-			desc += fmt.Sprintf(" Defaults to `%v`.", s.Default)
-		}
-		if s.Deprecated != "" {
-			desc += " __Deprecated__: " + s.Deprecated
-		}
-		return strings.TrimSpace(desc)
+// urlPattern also refuses whitespace. The API trims the url, so a trailing
+// newline would make every apply see a changed url.
+var (
+	urlPattern   = regexp.MustCompile(`^https?://[^\s/]+(/\S*)?$`)
+	urlValidator = stringvalidator.RegexMatches(urlPattern, urlMessage)
+)
+
+type ohdearProvider struct {
+	version string
+}
+
+type providerModel struct {
+	APIToken types.String `tfsdk:"api_token"`
+	APIURL   types.String `tfsdk:"api_url"`
+	TeamID   types.Int64  `tfsdk:"team_id"`
+}
+
+// providerData is what Configure hands to every resource.
+type providerData struct {
+	client *ohdear.Client
+	teamID int64
+}
+
+func New(version string) func() provider.Provider {
+	return func() provider.Provider {
+		return &ohdearProvider{version: version}
 	}
 }
 
-func New() *schema.Provider {
-	return &schema.Provider{
-		Schema: map[string]*schema.Schema{
-			"api_token": {
-				Type:        schema.TypeString,
-				Required:    true,
-				Sensitive:   true,
-				Description: "Oh Dear API token. If not set, uses `OHDEAR_TOKEN` env var.",
-				DefaultFunc: schema.EnvDefaultFunc("OHDEAR_TOKEN", nil),
+func (p *ohdearProvider) Metadata(_ context.Context, _ provider.MetadataRequest, resp *provider.MetadataResponse) {
+	resp.TypeName = "ohdear"
+	resp.Version = p.version
+}
+
+func (p *ohdearProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
+	resp.Schema = schema.Schema{
+		Attributes: map[string]schema.Attribute{
+			"api_token": schema.StringAttribute{
+				MarkdownDescription: "Oh Dear API token. If not set, uses the `OHDEAR_TOKEN` environment variable.",
+				Optional:            true,
+				Sensitive:           true,
 			},
-			"api_url": {
-				Type:         schema.TypeString,
-				Optional:     true,
-				Description:  "Oh Dear API URL. If not set, uses `OHDEAR_API_URL` env var. Defaults to `https://ohdear.app`.",
-				ValidateFunc: validation.IsURLWithHTTPorHTTPS,
-				DefaultFunc:  schema.EnvDefaultFunc("OHDEAR_API_URL", "https://ohdear.app"),
+			"api_url": schema.StringAttribute{
+				MarkdownDescription: "Oh Dear API URL. If not set, uses the `OHDEAR_API_URL` environment variable, " +
+					"and then `https://ohdear.app`.",
+				Optional:   true,
+				Validators: []validator.String{urlValidator},
 			},
-			"team_id": {
-				Type:        schema.TypeInt,
-				Optional:    true,
-				Description: "The default team ID to use for sites. If not set, uses `OHDEAR_TEAM_ID` env var.",
-				DefaultFunc: schema.EnvDefaultFunc("OHDEAR_TEAM_ID", 0),
+			"team_id": schema.Int64Attribute{
+				MarkdownDescription: "The team for monitors that set no `team_id`. If not set, uses the " +
+					"`OHDEAR_TEAM_ID` environment variable.",
+				Optional: true,
 			},
 		},
-		ResourcesMap: map[string]*schema.Resource{
-			"ohdear_site":    resourceOhdearSite(),
-			"ohdear_monitor": resourceOhdearMonitor(),
-		},
-		ConfigureContextFunc: providerConfigure,
 	}
 }
 
-func providerConfigure(_ context.Context, d *schema.ResourceData) (any, diag.Diagnostics) {
-	ua := fmt.Sprintf(
+func (p *ohdearProvider) Configure(
+	ctx context.Context,
+	req provider.ConfigureRequest,
+	resp *provider.ConfigureResponse,
+) {
+	var config providerModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	// A setting taken from another resource is unknown until that resource
+	// exists. The API client cannot be built without it.
+	for attribute, unknown := range map[string]bool{
+		"api_token": config.APIToken.IsUnknown(),
+		"api_url":   config.APIURL.IsUnknown(),
+		"team_id":   config.TeamID.IsUnknown(),
+	} {
+		if unknown {
+			resp.Diagnostics.AddAttributeError(path.Root(attribute), "Unknown Oh Dear provider setting", fmt.Sprintf(
+				"%s is only known after apply. Set it to a value that does not depend on another resource.", attribute))
+		}
+	}
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	token := stringOrEnv(config.APIToken, "OHDEAR_TOKEN", "")
+	if token == "" {
+		resp.Diagnostics.AddAttributeError(path.Root("api_token"), "Missing Oh Dear API token",
+			"Set api_token in the provider block, or the OHDEAR_TOKEN environment variable.")
+	}
+
+	teamID, err := int64OrEnv(config.TeamID, "OHDEAR_TEAM_ID")
+	if err != nil {
+		resp.Diagnostics.AddAttributeError(path.Root("team_id"), "Invalid team_id", err.Error())
+	}
+
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	apiURL := stringOrEnv(config.APIURL, "OHDEAR_API_URL", "https://ohdear.app")
+	if !urlPattern.MatchString(apiURL) {
+		resp.Diagnostics.AddAttributeError(path.Root("api_url"), "Invalid api_url", "OHDEAR_API_URL "+urlMessage+".")
+
+		return
+	}
+
+	client := ohdear.NewClient(apiURL, token)
+	client.SetUserAgent(fmt.Sprintf(
 		"terraform-provider-ohdear/%s (https://github.com/ohdearapp/terraform-provider-ohdear)",
-		internal.Version,
-	)
-	client := ohdear.NewClient(d.Get("api_url").(string), d.Get("api_token").(string))
-	client.SetUserAgent(ua)
+		p.version,
+	))
 
-	return &Config{
-		client: client,
-		teamID: d.Get("team_id").(int),
-	}, nil
+	resp.ResourceData = &providerData{client: client, teamID: teamID}
+}
+
+func (p *ohdearProvider) Resources(_ context.Context) []func() resource.Resource {
+	return []func() resource.Resource{
+		newMonitorResource,
+	}
+}
+
+func (p *ohdearProvider) DataSources(_ context.Context) []func() datasource.DataSource {
+	return nil
+}
+
+func stringOrEnv(value types.String, env, fallback string) string {
+	if !value.IsNull() {
+		return value.ValueString()
+	}
+
+	return cmp.Or(os.Getenv(env), fallback)
+}
+
+func int64OrEnv(value types.Int64, env string) (int64, error) {
+	if !value.IsNull() {
+		return value.ValueInt64(), nil
+	}
+
+	fromEnv := os.Getenv(env)
+	if fromEnv == "" {
+		return 0, nil
+	}
+
+	parsed, err := strconv.ParseInt(fromEnv, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%s is not a number: %w", env, err)
+	}
+
+	return parsed, nil
 }

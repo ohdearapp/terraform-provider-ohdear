@@ -34,7 +34,7 @@ resource "ohdear_monitor" "example" {
 }
 ```
 
-Without a `checks` block, a new monitor gets the uptime and broken links checks, plus certificate health and mixed content for an https URL. Use the `checks` block to choose them. A check the block can set but does not is turned off. Checks the block cannot set, such as lighthouse, domain and cron, are left as they are in Oh Dear.
+Without a `checks` block, Terraform leaves the checks alone, and a new monitor gets Oh Dear's default checks. With a `checks` block, Terraform manages the checks in it. Each check in the block is off unless you set it to `true`. Checks the block cannot set, such as lighthouse, domain and cron, are always left as they are in Oh Dear.
 
 ```hcl
 resource "ohdear_monitor" "example" {
@@ -46,9 +46,13 @@ resource "ohdear_monitor" "example" {
 }
 ```
 
+## Upgrading to version 4
+
+Version 4 removes `ohdear_site`, changes what a missing `checks` block means, and updates a monitor in place when its `url` changes. The [upgrade guide](docs/guides/version-4-upgrade.md) lists every change.
+
 ## Moving from articulate/ohdear
 
-This is the same provider with a new name. The resources and their fields have not changed.
+This is the same provider with a new name. Version 3 has the same resources and fields as articulate/ohdear, so move to version 3 first.
 
 1. Change `source = "articulate/ohdear"` to `source = "ohdearapp/ohdear"`.
 2. Point your state at the new name:

@@ -19,7 +19,7 @@ func TestEnableCheck(t *testing.T) {
 	client := NewClient("https://ohdear.test", "")
 	httpmock.ActivateNonDefault(client.GetClient())
 
-	err = client.EnableCheck(1234)
+	err = client.EnableCheck(t.Context(), 1234)
 	require.NoError(t, err)
 }
 
@@ -35,6 +35,6 @@ func TestDisableCheck(t *testing.T) {
 	client := NewClient("https://ohdear.test", "")
 	httpmock.ActivateNonDefault(client.GetClient())
 
-	err = client.DisableCheck(4321)
+	err = client.DisableCheck(t.Context(), 4321)
 	require.NoError(t, err)
 }

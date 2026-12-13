@@ -38,7 +38,7 @@ func TestGetMonitor(t *testing.T) {
 	client := NewClient("https://ohdear.test", "")
 	httpmock.ActivateNonDefault(client.GetClient())
 
-	monitor, err := client.GetMonitor(1234)
+	monitor, err := client.GetMonitor(t.Context(), 1234)
 	require.NoError(t, err)
 	assert.Equal(t, 1234, monitor.ID)
 	assert.Equal(t, "https://example.com", monitor.URL)
@@ -83,7 +83,7 @@ func TestAddMonitor(t *testing.T) {
 	client := NewClient("https://ohdear.test", "")
 	httpmock.ActivateNonDefault(client.GetClient())
 
-	monitor, err := client.AddMonitor("https://example.com/new", 5678, []string{"uptime", "performance", "broken_links"})
+	monitor, err := client.AddMonitor(t.Context(), "https://example.com/new", 5678, []string{"uptime", "performance", "broken_links"})
 	require.NoError(t, err)
 	assert.Equal(t, 4321, monitor.ID)
 	assert.Equal(t, "https://example.com/new", monitor.URL)
@@ -99,6 +99,6 @@ func TestRemoveMonitor(t *testing.T) {
 	client := NewClient("https://ohdear.test", "")
 	httpmock.ActivateNonDefault(client.GetClient())
 
-	err := client.RemoveMonitor(1234)
+	err := client.RemoveMonitor(t.Context(), 1234)
 	require.NoError(t, err)
 }
