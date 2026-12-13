@@ -258,9 +258,6 @@ func TestAccOhdearMonitor_TeamID(t *testing.T) {
 				Config:             testAccOhdearMonitorConfigTeamID(name, url, "1"),
 				PlanOnly:           true,
 				ExpectNonEmptyPlan: true,
-				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr(resourceName, "team_id", "1"),
-				),
 			},
 		},
 	})
@@ -278,9 +275,7 @@ func TestAccOhdearMonitor_HTTPDefaults(t *testing.T) {
 		CheckDestroy:      testAccCheckMonitorDestroy,
 		Steps: []resource.TestStep{
 			{
-				Config:             testAccOhdearMonitorConfigBasic(name, url),
-				PlanOnly:           true,
-				ExpectNonEmptyPlan: true,
+				Config: testAccOhdearMonitorConfigBasic(name, url),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(resourceName, "checks.0.uptime", "true"),
 					resource.TestCheckResourceAttr(resourceName, "checks.0.broken_links", "true"),
