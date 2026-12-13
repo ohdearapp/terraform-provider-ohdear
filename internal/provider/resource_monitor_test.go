@@ -234,6 +234,21 @@ resource "ohdear_monitor" "%s" {
 	})
 }
 
+func TestAccOhdearMonitor_URLMustBeAnHTTPURLWithAHost(t *testing.T) {
+	for _, url := range []string{"https://", `https://example.com/x\n`, "example.com"} {
+		resource.Test(t, resource.TestCase{
+			ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+			Steps: []resource.TestStep{
+				{
+					Config:      testAccOhdearMonitorConfigBasic("x", url),
+					PlanOnly:    true,
+					ExpectError: regexp.MustCompile(`must be an http:// or https:// URL with a host`),
+				},
+			},
+		})
+	}
+}
+
 func TestAccOhdearMonitor_DeletedOutsideTerraform(t *testing.T) {
 	for _, purged := range []bool{false, true} {
 		t.Run(fmt.Sprintf("purged=%t", purged), func(t *testing.T) {

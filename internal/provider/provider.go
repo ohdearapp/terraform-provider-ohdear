@@ -19,7 +19,14 @@ import (
 	"github.com/ohdearapp/terraform-provider-ohdear/pkg/ohdear"
 )
 
-var urlValidator = stringvalidator.RegexMatches(regexp.MustCompile(`^https?://`), "must start with http:// or https://")
+const urlMessage = "must be an http:// or https:// URL with a host"
+
+// urlPattern also refuses whitespace. The API trims the url, so a trailing
+// newline would make every apply see a changed url.
+var (
+	urlPattern   = regexp.MustCompile(`^https?://[^\s/]+(/\S*)?$`)
+	urlValidator = stringvalidator.RegexMatches(urlPattern, urlMessage)
+)
 
 type ohdearProvider struct {
 	version string
@@ -97,7 +104,14 @@ func (p *ohdearProvider) Configure(
 		return
 	}
 
-	client := ohdear.NewClient(stringOrEnv(config.APIURL, "OHDEAR_API_URL", "https://ohdear.app"), token)
+	apiURL := stringOrEnv(config.APIURL, "OHDEAR_API_URL", "https://ohdear.app")
+	if !urlPattern.MatchString(apiURL) {
+		resp.Diagnostics.AddAttributeError(path.Root("api_url"), "Invalid api_url", "OHDEAR_API_URL "+urlMessage+".")
+
+		return
+	}
+
+	client := ohdear.NewClient(apiURL, token)
 	client.SetUserAgent(fmt.Sprintf(
 		"terraform-provider-ohdear/%s (https://github.com/ohdearapp/terraform-provider-ohdear)",
 		p.version,
