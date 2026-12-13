@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -243,8 +244,9 @@ func (r *monitorResource) Create(ctx context.Context, req resource.CreateRequest
 	var checks []string
 	if len(plan.Checks) > 0 {
 		checks = []string{}
-		for check, enabled := range plan.Checks[0].enabled() {
-			if enabled {
+		wanted := plan.Checks[0].enabled()
+		for _, check := range slices.Sorted(maps.Keys(wanted)) {
+			if wanted[check] {
 				checks = append(checks, check)
 			}
 		}
@@ -384,16 +386,17 @@ func syncChecks(
 	var diags diag.Diagnostics
 
 	for _, check := range monitor.Checks {
-		if !slices.Contains(ohdear.ManagedChecks, check.Type) {
+		want, managed := wanted[check.Type]
+		if !managed {
 			continue
 		}
 
-		if check.Enabled == wanted[check.Type] {
+		if check.Enabled == want {
 			continue
 		}
 
 		toggle := client.DisableCheck
-		if wanted[check.Type] {
+		if want {
 			toggle = client.EnableCheck
 		}
 		if err := toggle(ctx, check.ID); err != nil {

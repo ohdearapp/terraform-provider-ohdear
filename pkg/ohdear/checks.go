@@ -10,18 +10,8 @@ const (
 	BrokenLinksCheck       = "broken_links"
 	CertificateHealthCheck = "certificate_health"
 	MixedContentCheck      = "mixed_content"
-	PerformanceCheck       = "performance"
 	DNSCheck               = "dns"
 )
-
-// ManagedChecks are the check types the provider's checks block sets.
-var ManagedChecks = []string{
-	UptimeCheck,
-	BrokenLinksCheck,
-	CertificateHealthCheck,
-	MixedContentCheck,
-	DNSCheck,
-}
 
 type Check struct {
 	ID      int    `json:"id"`
