@@ -291,6 +291,19 @@ resource "ohdear_monitor" "%s" {
 	})
 }
 
+func TestAccOhdearMonitor_TeamIDZeroIsRefused(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config:      testAccOhdearMonitorConfigTeamID("x", "https://example.com/team-zero", "0"),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`value must be at least 1`),
+			},
+		},
+	})
+}
+
 func TestAccOhdearMonitor_TeamID(t *testing.T) {
 	name := acctest.RandomWithPrefix("tf-acc-test")
 	url := "https://example.com/" + name

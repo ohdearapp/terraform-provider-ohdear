@@ -50,6 +50,10 @@ With a `checks` block, nothing changes: a check the block can set but does not i
 
 Remove them from your `checks` blocks. The performance check follows the uptime check. Oh Dear no longer has a certificate transparency check.
 
+## `team_id = 0` is an error
+
+Version 3 read `team_id = 0` as "use the team of the provider". In version 4, leave `team_id` out, or set it to `null`, for that. A `team_id` of 0 is now an error, so Terraform never plans to replace such a monitor.
+
 ## Changing `url` keeps the monitor
 
 In version 3, a new `url` replaced the monitor, so its history in Oh Dear was lost. In version 4, Oh Dear updates the monitor in place.

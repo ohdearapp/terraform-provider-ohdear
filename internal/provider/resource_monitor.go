@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -114,6 +115,9 @@ func (r *monitorResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"Changing it replaces the monitor.",
 				Optional: true,
 				Computed: true,
+				// Version 3 read 0 as "use the provider's team_id". Version 4
+				// would plan to replace such a monitor, so 0 is refused.
+				Validators: []validator.Int64{int64validator.AtLeast(1)},
 				PlanModifiers: []planmodifier.Int64{
 					int64planmodifier.UseStateForUnknown(),
 					int64planmodifier.RequiresReplace(),
