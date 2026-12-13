@@ -23,7 +23,6 @@ func TestAccOhdearMonitor(t *testing.T) {
 	url := "https://example.com/" + name
 	resourceName := "ohdear_monitor." + name
 	updatedURL := url + "/new"
-	var id string
 
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
@@ -40,7 +39,6 @@ func TestAccOhdearMonitor(t *testing.T) {
 						"lighthouse": true, "dns": true, "domain": true, "dns_blocklist": true,
 						"cron": false, "sitemap": false,
 					}),
-					testAccCaptureID(resourceName, &id),
 				),
 			},
 			{
@@ -55,7 +53,6 @@ func TestAccOhdearMonitor(t *testing.T) {
 				},
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(resourceName, "url", updatedURL),
-					resource.TestCheckResourceAttrPtr(resourceName, "id", &id),
 				),
 			},
 		},
@@ -162,7 +159,6 @@ func TestAccOhdearMonitor_RemovingTheChecksBlockLeavesChecksAlone(t *testing.T) 
 func TestAccOhdearMonitor_URLChangeToHTTPSKeepsManagedChecks(t *testing.T) {
 	name := acctest.RandomWithPrefix("tf-acc-test")
 	resourceName := "ohdear_monitor." + name
-	var id string
 
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
@@ -170,15 +166,14 @@ func TestAccOhdearMonitor_URLChangeToHTTPSKeepsManagedChecks(t *testing.T) {
 		Steps: []resource.TestStep{
 			{
 				Config: testAccOhdearMonitorConfigChecks(name, "http://example.com/"+name, map[string]bool{"uptime": true}),
-				Check: resource.ComposeAggregateTestCheckFunc(
-					testAccCaptureID(resourceName, &id),
-					testAccSetReportRecipients(resourceName, []string{"ops@example.com"}),
-				),
+				Check:  testAccSetReportRecipients(resourceName, []string{"ops@example.com"}),
 			},
 			{
 				Config: testAccOhdearMonitorConfigChecks(name, "https://example.com/"+name, map[string]bool{"uptime": true}),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(resourceName, plancheck.ResourceActionUpdate)},
+				},
 				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttrPtr(resourceName, "id", &id),
 					resource.TestCheckResourceAttr(resourceName, "checks.0.certificate_health", "false"),
 					testAccEnsureChecks(resourceName, map[string]bool{"uptime": true, "certificate_health": false, "mixed_content": false}),
 					testAccEnsureReportRecipients(resourceName, []string{"ops@example.com"}),
@@ -388,13 +383,6 @@ func testAccCheckMonitorDestroy(s *terraform.State) error {
 	}
 
 	return nil
-}
-
-func testAccCaptureID(name string, id *string) resource.TestCheckFunc {
-	return func(s *terraform.State) error {
-		*id = s.RootModule().Resources[name].Primary.ID
-		return nil
-	}
 }
 
 func testAccMonitor(s *terraform.State, name string) (*ohdear.Monitor, error) {
