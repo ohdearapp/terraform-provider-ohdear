@@ -226,18 +226,17 @@ func resourceOhdearMonitorUpdate(ctx context.Context, d *schema.ResourceData, me
 			continue
 		}
 
-		if check.Enabled {
-			if !slices.Contains(checksWanted, check.Type) {
-				if err := client.DisableCheck(check.ID); err != nil {
-					return diagErrorf(err, "Could not remove check to monitor in Oh Dear")
-				}
-			}
-		} else {
-			if slices.Contains(checksWanted, check.Type) {
-				if err := client.EnableCheck(check.ID); err != nil {
-					return diagErrorf(err, "Could not add check to monitor in Oh Dear")
-				}
-			}
+		wanted := slices.Contains(checksWanted, check.Type)
+		if check.Enabled == wanted {
+			continue
+		}
+
+		toggle := client.DisableCheck
+		if wanted {
+			toggle = client.EnableCheck
+		}
+		if err := toggle(check.ID); err != nil {
+			return diagErrorf(err, "Could not update the %s check of monitor %d in Oh Dear", check.Type, id)
 		}
 	}
 
