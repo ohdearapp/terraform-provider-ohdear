@@ -31,6 +31,13 @@ func NewClient(baseURL, token string) *Client {
 
 	client.SetDebug(true)
 	client.SetLogger(&TerraformLogger{})
+	// TF_LOG=DEBUG prints every request. The logged headers are a copy, so
+	// this keeps the token out of the log without removing it from the request.
+	client.OnRequestLog(func(rl *resty.RequestLog) error {
+		rl.Header.Set("Authorization", "Bearer [redacted]")
+
+		return nil
+	})
 
 	return &Client{client}
 }
