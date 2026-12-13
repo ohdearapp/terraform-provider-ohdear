@@ -7,10 +7,11 @@
 //   - a new HTTP monitor gets every check type that fits its URL, then only the
 //     requested checks stay enabled (all default checks when none are given);
 //   - certificate_health and mixed_content only exist on https:// URLs;
-//   - the performance check follows the uptime check and cannot be switched on
-//     or off by itself;
-//   - a URL can only be monitored once per team;
-//   - a deleted monitor answers 404 right away.
+//   - the performance check follows the uptime check, and enabling or disabling
+//     it directly answers 422;
+//   - a URL can be monitored at most 10 times per team;
+//   - a deleted monitor is only marked for deletion, and keeps answering 200
+//     with marked_for_deletion_at set. The real API removes it later in a job.
 package fakeohdear
 
 import (
@@ -23,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // httpCheckTypes lists the check types the real API attaches to an HTTP monitor,
@@ -55,6 +57,8 @@ type Monitor struct {
 	Type   string   `json:"type"`
 	URL    string   `json:"url"`
 	Checks []*Check `json:"checks"`
+
+	MarkedForDeletionAt *string `json:"marked_for_deletion_at"`
 }
 
 type Server struct {
@@ -74,6 +78,7 @@ func New(token string, teamID int) *Server {
 	s := &Server{Token: token, TeamID: teamID, nextID: 1, monitors: map[int]*Monitor{}}
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/me", s.me)
 	mux.HandleFunc("POST /api/monitors", s.createMonitor)
 	mux.HandleFunc("GET /api/monitors/{id}", s.getMonitor)
 	mux.HandleFunc("DELETE /api/monitors/{id}", s.deleteMonitor)
@@ -115,6 +120,14 @@ func (s *Server) notImplemented(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
 }
 
+// me answers like a full-access token of a user in one team.
+func (s *Server) me(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"teams":        []map[string]int{{"id": s.TeamID}},
+		"capabilities": map[string]any{"full_access": true, "monitor_ids": []int{}},
+	})
+}
+
 func (s *Server) getMonitor(w http.ResponseWriter, r *http.Request) {
 	monitor, ok := s.monitors[pathID(r)]
 	if !ok {
@@ -126,13 +139,14 @@ func (s *Server) getMonitor(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteMonitor(w http.ResponseWriter, r *http.Request) {
-	id := pathID(r)
-	if _, ok := s.monitors[id]; !ok {
+	monitor, ok := s.monitors[pathID(r)]
+	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
 		return
 	}
 
-	delete(s.monitors, id)
+	markedAt := time.Now().Format(time.DateTime)
+	monitor.MarkedForDeletionAt = &markedAt
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -185,10 +199,14 @@ func (s *Server) validate(body createMonitorRequest) map[string][]string {
 		errs["team_id"] = []string{"The selected team id is invalid."}
 	}
 	maps.Copy(errs, invalidChecks(body.Checks))
+	sameURL := 0
 	for _, existing := range s.monitors {
 		if existing.TeamID == body.TeamID && existing.URL == body.URL {
-			errs["url"] = []string{"This url is already being monitored."}
+			sameURL++
 		}
+	}
+	if sameURL >= 10 {
+		errs["url"] = []string{"You've already added this monitor a couple of times."}
 	}
 
 	return errs
@@ -233,6 +251,14 @@ func (s *Server) toggleCheck(enabled bool) http.HandlerFunc {
 			for _, check := range monitor.Checks {
 				if check.ID != id {
 					continue
+				}
+
+				if check.Type == "performance" {
+					writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
+						"message": "You cannot enable or disable performance checks directly.",
+					})
+
+					return
 				}
 
 				setEnabled(monitor, check, enabled)

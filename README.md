@@ -34,7 +34,7 @@ resource "ohdear_monitor" "example" {
 }
 ```
 
-All checks are on by default. Use the `checks` block to choose them. A check that is not in the block is turned off.
+Without a `checks` block, a new monitor gets the uptime and broken links checks, plus certificate health and mixed content for an https URL. Use the `checks` block to choose them. A check the block can set but does not is turned off. Checks the block cannot set, such as lighthouse, domain and cron, are left as they are in Oh Dear.
 
 ```hcl
 resource "ohdear_monitor" "example" {

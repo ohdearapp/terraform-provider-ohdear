@@ -1,8 +1,8 @@
 package provider
 
 import (
-	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,6 +13,8 @@ import (
 
 	"github.com/ohdearapp/terraform-provider-ohdear/pkg/ohdear"
 )
+
+var teamID string
 
 func TestAccOhdearMonitor(t *testing.T) {
 	name := acctest.RandomWithPrefix("tf-acc-test")
@@ -112,6 +114,146 @@ func TestAccOhdearMonitor_EnableDisableChecks(t *testing.T) {
 	})
 }
 
+func TestAccOhdearMonitor_KeepsUnmanagedChecks(t *testing.T) {
+	name := acctest.RandomWithPrefix("tf-acc-test")
+	url := "https://example.com/" + name
+	resourceName := "ohdear_monitor." + name
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:          func() { testAccPreCheck(t) },
+		ProviderFactories: testAccProviderFactories,
+		CheckDestroy:      testAccCheckMonitorDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccOhdearMonitorConfigChecks(name, url, map[string]bool{"uptime": true, "broken_links": true}),
+				Check:  testAccEnableChecksOutsideTerraform(resourceName, []string{"lighthouse", "domain", "cron"}),
+			},
+			{
+				Config: testAccOhdearMonitorConfigChecks(name, url, map[string]bool{"uptime": true}),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccEnsureChecksDisabled(resourceName, []string{"broken_links"}),
+					testAccEnsureChecksEnabled(resourceName, []string{"uptime", "lighthouse", "domain", "cron"}),
+				),
+			},
+		},
+	})
+}
+
+// A stale state, from -refresh=false or a change made in the UI between plan
+// and apply, can say the performance check is on while uptime is off.
+func TestMonitorUpdateLeavesThePerformanceCheckToUptime(t *testing.T) {
+	testAccPreCheck(t)
+	client := testAccProvider.Meta().(*Config).client
+
+	monitor, err := client.AddMonitor("https://example.com/"+acctest.RandString(10), fakeTeamID, []string{"broken_links"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	d := resourceOhdearMonitor().Data(&terraform.InstanceState{
+		ID: strconv.Itoa(monitor.ID),
+		Attributes: map[string]string{
+			"url":                   monitor.URL,
+			"team_id":               strconv.Itoa(fakeTeamID),
+			"checks.#":              "1",
+			"checks.0.uptime":       "false",
+			"checks.0.performance":  "true",
+			"checks.0.broken_links": "true",
+		},
+	})
+
+	if diags := resourceOhdearMonitorUpdate(t.Context(), d, testAccProvider.Meta()); diags.HasError() {
+		t.Fatalf("%s: %s", diags[0].Summary, diags[0].Detail)
+	}
+}
+
+func TestAccOhdearMonitor_DeletedOutsideTerraform(t *testing.T) {
+	name := acctest.RandomWithPrefix("tf-acc-test")
+	url := "https://example.com/" + name
+	resourceName := "ohdear_monitor." + name
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:          func() { testAccPreCheck(t) },
+		ProviderFactories: testAccProviderFactories,
+		CheckDestroy:      testAccCheckMonitorDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config:             testAccOhdearMonitorConfigBasic(name, url),
+				Check:              testAccDeleteMonitorOutsideTerraform(resourceName),
+				ExpectNonEmptyPlan: true,
+			},
+			{
+				Config: testAccOhdearMonitorConfigBasic(name, url),
+				Check:  testAccEnsureMonitorExists(resourceName),
+			},
+		},
+	})
+}
+
+func TestMonitorReadForgetsAMonitorTheAPIDoesNotKnow(t *testing.T) {
+	testAccPreCheck(t)
+
+	d := resourceOhdearMonitor().Data(&terraform.InstanceState{
+		ID:         "999999",
+		Attributes: map[string]string{"team_id": strconv.Itoa(fakeTeamID)},
+	})
+	if diags := resourceOhdearMonitorRead(t.Context(), d, testAccProvider.Meta()); diags.HasError() {
+		t.Fatalf("%s: %s", diags[0].Summary, diags[0].Detail)
+	}
+
+	if d.Id() != "" {
+		t.Fatalf("id is %q, want it removed from the state", d.Id())
+	}
+}
+
+func TestMonitorReadKeepsAMonitorInATeamTheTokenCannotAccess(t *testing.T) {
+	testAccPreCheck(t)
+
+	d := resourceOhdearMonitor().Data(&terraform.InstanceState{
+		ID:         "999999",
+		Attributes: map[string]string{"team_id": "1"},
+	})
+	if diags := resourceOhdearMonitorRead(t.Context(), d, testAccProvider.Meta()); !diags.HasError() {
+		t.Fatal("want an error for a monitor in a team the token cannot access")
+	}
+
+	if d.Id() != "999999" {
+		t.Fatalf("id is %q, want it kept in the state", d.Id())
+	}
+}
+
+func TestAccOhdearMonitor_KnownOnlyAtApply(t *testing.T) {
+	name := acctest.RandomWithPrefix("tf-acc-test")
+	url := "https://example.com/" + name
+	resourceName := "ohdear_monitor." + name
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:          func() { testAccPreCheck(t) },
+		ProviderFactories: testAccProviderFactories,
+		CheckDestroy:      testAccCheckMonitorDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: fmt.Sprintf(`
+resource "terraform_data" "monitor" {
+  input = { url = "%s", team_id = %s }
+}
+
+resource "ohdear_monitor" "%s" {
+  url     = terraform_data.monitor.output.url
+  team_id = terraform_data.monitor.output.team_id
+}
+`, url, teamID, name),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceName, "url", url),
+					resource.TestCheckResourceAttr(resourceName, "team_id", teamID),
+					resource.TestCheckResourceAttr(resourceName, "checks.0.mixed_content", "true"),
+					testAccEnsureChecksEnabled(resourceName, []string{"uptime", "mixed_content"}),
+				),
+			},
+		},
+	})
+}
+
 func TestAccOhdearMonitor_TeamID(t *testing.T) {
 	name := acctest.RandomWithPrefix("tf-acc-test")
 	url := "https://example.com/" + name
@@ -135,9 +277,6 @@ func TestAccOhdearMonitor_TeamID(t *testing.T) {
 				Config:             testAccOhdearMonitorConfigTeamID(name, url, "1"),
 				PlanOnly:           true,
 				ExpectNonEmptyPlan: true,
-				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttr(resourceName, "team_id", "1"),
-				),
 			},
 		},
 	})
@@ -155,9 +294,7 @@ func TestAccOhdearMonitor_HTTPDefaults(t *testing.T) {
 		CheckDestroy:      testAccCheckMonitorDestroy,
 		Steps: []resource.TestStep{
 			{
-				Config:             testAccOhdearMonitorConfigBasic(name, url),
-				PlanOnly:           true,
-				ExpectNonEmptyPlan: true,
+				Config: testAccOhdearMonitorConfigBasic(name, url),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(resourceName, "checks.0.uptime", "true"),
 					resource.TestCheckResourceAttr(resourceName, "checks.0.broken_links", "true"),
@@ -176,21 +313,20 @@ func TestAccOhdearMonitor_HTTPDefaults(t *testing.T) {
 func doesMonitorExist(strID string) (bool, error) {
 	client := testAccProvider.Meta().(*Config).client
 	id, _ := strconv.Atoi(strID)
-	if _, err := client.GetMonitor(id); err != nil {
-		var e *ohdear.Error
-		if errors.As(err, &e) && e.Response.StatusCode() == 404 {
-			return false, nil
-		}
-
+	monitor, err := client.GetMonitor(id)
+	if ohdear.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
 		return false, err
 	}
 
-	return true, nil
+	return monitor.MarkedForDeletionAt == "", nil
 }
 
 func testAccCheckMonitorDestroy(s *terraform.State) error {
 	for _, rs := range s.RootModule().Resources {
-		if rs.Type != "ohdear_monitor" {
+		if !strings.HasPrefix(rs.Type, "ohdear_") {
 			continue
 		}
 
@@ -224,6 +360,101 @@ func testAccEnsureMonitorExists(name string) resource.TestCheckFunc {
 
 		return nil
 	}
+}
+
+func testAccEnsureChecksEnabled(name string, checksWanted []string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		client := testAccProvider.Meta().(*Config).client
+
+		missingErr := fmt.Errorf("resource not found: %s", name)
+		rs, ok := s.RootModule().Resources[name]
+		if !ok {
+			return missingErr
+		}
+		monitorID, _ := strconv.Atoi(rs.Primary.ID)
+		monitor, _ := client.GetMonitor(monitorID)
+
+		for _, check := range checksWanted {
+			enabled := isCheckEnabled(monitor, check)
+			if !enabled {
+				return fmt.Errorf("Check %s not enabled for monitor %s", check, name)
+			}
+		}
+
+		return nil
+	}
+}
+
+// TODO: merge with enabled (take map of boolean to check all at once)
+func testAccEnsureChecksDisabled(name string, checksWanted []string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		client := testAccProvider.Meta().(*Config).client
+
+		rs, ok := s.RootModule().Resources[name]
+		if !ok {
+			return fmt.Errorf("resource not found: %s", name)
+		}
+
+		monitorID, _ := strconv.Atoi(rs.Primary.ID)
+		monitor, err := client.GetMonitor(monitorID)
+		if err != nil {
+			return err
+		}
+
+		for _, check := range checksWanted {
+			if isCheckEnabled(monitor, check) {
+				return fmt.Errorf("check %s not enabled for monitor %s", check, name)
+			}
+		}
+
+		return nil
+	}
+}
+
+func testAccDeleteMonitorOutsideTerraform(name string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		client := testAccProvider.Meta().(*Config).client
+		monitorID, _ := strconv.Atoi(s.RootModule().Resources[name].Primary.ID)
+
+		return client.RemoveMonitor(monitorID)
+	}
+}
+
+// testAccEnableChecksOutsideTerraform switches checks on through the API, the
+// way a user does in the Oh Dear UI.
+func testAccEnableChecksOutsideTerraform(name string, checkTypes []string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		client := testAccProvider.Meta().(*Config).client
+
+		monitorID, _ := strconv.Atoi(s.RootModule().Resources[name].Primary.ID)
+		monitor, err := client.GetMonitor(monitorID)
+		if err != nil {
+			return err
+		}
+
+		for _, check := range monitor.Checks {
+			if !slices.Contains(checkTypes, check.Type) {
+				continue
+			}
+			if err := client.EnableCheck(check.ID); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+}
+
+// isCheckEnabled checks the monitor retrieved from OhDear to see whether the
+// specified check is present and enabled
+func isCheckEnabled(monitor *ohdear.Monitor, checkName string) bool {
+	for _, aCheck := range monitor.Checks {
+		if aCheck.Type == checkName && aCheck.Enabled == true {
+			return true
+		}
+	}
+
+	return false
 }
 
 // Configs

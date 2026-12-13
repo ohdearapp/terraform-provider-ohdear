@@ -4,11 +4,8 @@ import (
 	"runtime/debug"
 )
 
-// automatically set by goreleaser
-var (
-	Version = "DEV"
-	Commit  string
-)
+// Version is set by goreleaser.
+var Version = "DEV"
 
 func init() {
 	if Version == "DEV" {

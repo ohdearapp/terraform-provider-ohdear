@@ -13,7 +13,7 @@ description: |-
 ## Example Usage
 
 ```terraform
-# All checks are on.
+# Uptime and broken links, plus certificate health and mixed content for https.
 resource "ohdear_monitor" "example" {
   url = "https://example.com"
 }
@@ -37,7 +37,7 @@ resource "ohdear_monitor" "uptime_only" {
 
 ### Optional
 
-- `checks` (Block List, Max: 1) Set the checks enabled for the monitor. If block is not present, it will enable all checks. (see [below for nested schema](#nestedblock--checks))
+- `checks` (Block List, Max: 1) Set the checks enabled for the monitor. Without this block, a new monitor gets the uptime and broken_links checks, plus certificate_health and mixed_content for an https url. Checks this block cannot set, such as lighthouse, domain and cron, are left as they are in Oh Dear. (see [below for nested schema](#nestedblock--checks))
 - `team_id` (Number) ID of the team for this monitor. If not set, will use `team_id` configured in provider.
 
 ### Read-Only
@@ -56,3 +56,14 @@ Optional:
 - `mixed_content` (Boolean) Enable mixed content checks.
 - `performance` (Boolean, Deprecated) Enable performance checks. __Deprecated__: This check was merged with the 'uptime' check by OhDear and will be removed in a future major release.
 - `uptime` (Boolean) Enable uptime checks.
+
+## Import
+
+Import is supported using the following syntax:
+
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
+```shell
+# Import with the monitor ID, the number in the monitor's URL in Oh Dear.
+terraform import ohdear_monitor.example 1234
+```

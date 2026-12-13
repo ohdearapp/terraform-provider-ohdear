@@ -22,6 +22,7 @@ func NewClient(baseURL, token string) *Client {
 	client.SetError(&Error{})
 	client.OnAfterResponse(errorFromResponse)
 
+	client.SetTimeout(time.Minute)
 	client.SetRetryCount(3)
 	client.SetRetryWaitTime(5 * time.Second)
 	client.SetRetryMaxWaitTime(20 * time.Second)
@@ -31,6 +32,13 @@ func NewClient(baseURL, token string) *Client {
 
 	client.SetDebug(true)
 	client.SetLogger(&TerraformLogger{})
+	// TF_LOG=DEBUG prints every request. The logged headers are a copy, so
+	// this keeps the token out of the log without removing it from the request.
+	client.OnRequestLog(func(rl *resty.RequestLog) error {
+		rl.Header.Set("Authorization", "Bearer [redacted]")
+
+		return nil
+	})
 
 	return &Client{client}
 }

@@ -15,11 +15,12 @@ func TestError(t *testing.T) {
 		err := &Error{
 			Message: "test error",
 			Errors: map[string][]string{
-				"foo": {"bar", "baz"},
+				"url":  {"bar", "baz"},
+				"type": {"qux"},
 			},
 		}
 
-		require.EqualError(t, err, "test error\nfoo: bar baz")
+		require.EqualError(t, err, "test error\ntype: qux\nurl: bar baz")
 	})
 
 	t.Run("error with no errors", func(t *testing.T) {
@@ -34,13 +35,13 @@ func TestError(t *testing.T) {
 		err := &Error{
 			Response: &resty.Response{
 				RawResponse: &http.Response{
-					Status:     "Unauthorized",
+					Status:     "401 Unauthorized",
 					StatusCode: 401,
 				},
 			},
 		}
 
-		require.EqualError(t, err, "401: Unauthorized")
+		require.EqualError(t, err, "401 Unauthorized")
 	})
 }
 
@@ -62,4 +63,45 @@ func TestErrorFromResponse(t *testing.T) {
 	var e *Error
 	require.ErrorAs(t, err, &e)
 	assert.Equal(t, 404, e.Response.StatusCode())
+}
+
+func TestErrorFromResponseWithoutJSONBody(t *testing.T) {
+	_, reset := mocklog()
+	t.Cleanup(reset)
+	t.Cleanup(httpmock.DeactivateAndReset)
+
+	httpmock.RegisterResponder("GET", "https://ohdear.test/api/monitors/1",
+		httpmock.NewStringResponder(http.StatusBadGateway, "<html>502 Bad Gateway</html>").
+			HeaderSet(http.Header{"Content-Type": {"text/html"}}))
+
+	client := NewClient("https://ohdear.test", "")
+	httpmock.ActivateNonDefault(client.GetClient())
+
+	_, err := client.R().Get("/api/monitors/1")
+
+	var e *Error
+	require.ErrorAs(t, err, &e)
+	assert.Equal(t, http.StatusBadGateway, e.Response.StatusCode())
+}
+
+func TestIsNotFoundIgnoresA404FromAProxy(t *testing.T) {
+	_, reset := mocklog()
+	t.Cleanup(reset)
+	t.Cleanup(httpmock.DeactivateAndReset)
+
+	httpmock.RegisterResponder("GET", "https://ohdear.test/api/monitors/1",
+		httpmock.NewJsonResponderOrPanic(http.StatusNotFound, map[string]any{"message": "Not found."}))
+	httpmock.RegisterResponder("GET", "https://ohdear.test/api/monitors/2",
+		httpmock.NewStringResponder(http.StatusNotFound, "<html>404</html>").
+			HeaderSet(http.Header{"Content-Type": {"text/html"}}))
+
+	client := NewClient("https://ohdear.test", "")
+	httpmock.ActivateNonDefault(client.GetClient())
+
+	_, err := client.GetMonitor(1)
+	assert.True(t, IsNotFound(err))
+
+	_, err = client.GetMonitor(2)
+	require.Error(t, err)
+	assert.False(t, IsNotFound(err))
 }

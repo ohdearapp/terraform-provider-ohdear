@@ -1,6 +1,6 @@
 resource "ohdear_site" "test" {
   url = "https://example.com"
-  # all checks are enabled
+  # uptime and broken links, plus certificate health and mixed content for https
 }
 
 resource "ohdear_site" "uptime-only" {

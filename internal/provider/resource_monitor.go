@@ -38,11 +38,13 @@ func resourceOhdearMonitor() *schema.Resource {
 				Description: "ID of the team for this monitor. If not set, will use `team_id` configured in provider.",
 			},
 			"checks": {
-				Type:        schema.TypeList,
-				Description: "Set the checks enabled for the monitor. If block is not present, it will enable all checks.",
-				Optional:    true,
-				Computed:    true,
-				MaxItems:    1,
+				Type: schema.TypeList,
+				Description: "Set the checks enabled for the monitor. Without this block, a new monitor gets the " +
+					"uptime and broken_links checks, plus certificate_health and mixed_content for an https url. " +
+					"Checks this block cannot set, such as lighthouse, domain and cron, are left as they are in Oh Dear.",
+				Optional: true,
+				Computed: true,
+				MaxItems: 1,
 				Elem: &schema.Resource{
 					Schema: map[string]*schema.Schema{
 						ohdear.UptimeCheck: {
@@ -111,8 +113,26 @@ func getMonitorID(d *schema.ResourceData) (int, error) {
 }
 
 func resourceOhdearMonitorDiff(_ context.Context, d *schema.ResourceDiff, meta any) error {
+	// Use the provider's team_id when none is set. A team_id that is only known
+	// at apply time is set, so it must not get the default.
+	if d.Get("team_id") == 0 && d.GetRawConfig().GetAttr("team_id").IsKnown() {
+		if err := d.SetNew("team_id", meta.(*Config).teamID); err != nil {
+			return fmt.Errorf("could not set team_id: %w", err)
+		}
+	}
+
 	checks := d.Get("checks").([]any)
 	if len(checks) == 0 {
+		// The default checks depend on the URL scheme. A URL that is only known
+		// at apply time leaves them unknown until then.
+		if !d.NewValueKnown("url") {
+			if err := d.SetNewComputed("checks"); err != nil {
+				return fmt.Errorf("could not set checks: %w", err)
+			}
+
+			return nil
+		}
+
 		isHTTPS := strings.HasPrefix(d.Get("url").(string), "https")
 		checks = append(checks, map[string]bool{
 			ohdear.UptimeCheck:            true,
@@ -124,13 +144,6 @@ func resourceOhdearMonitorDiff(_ context.Context, d *schema.ResourceDiff, meta a
 
 		if err := d.SetNew("checks", checks); err != nil {
 			return fmt.Errorf("could not set checks: %w", err)
-		}
-	}
-
-	// set team_id from provider default if not provided
-	if d.Get("team_id") == 0 {
-		if err := d.SetNew("team_id", meta.(*Config).teamID); err != nil {
-			return fmt.Errorf("could not team_id: %w", err)
 		}
 	}
 
@@ -161,8 +174,18 @@ func resourceOhdearMonitorRead(_ context.Context, d *schema.ResourceData, meta a
 
 	client := meta.(*Config).client
 	monitor, err := client.GetMonitor(id)
+	if ohdear.IsNotFound(err) {
+		return forgetMonitorIfDeleted(d, client, id)
+	}
 	if err != nil {
 		return diagErrorf(err, "Could not find monitor %d in Oh Dear", id)
+	}
+
+	if monitor.MarkedForDeletionAt != "" {
+		log.Printf("[WARN] Monitor %d is being deleted in Oh Dear, removing it from the state\n", id)
+		d.SetId("")
+
+		return nil
 	}
 
 	checks := checkStateMapFromMonitor(monitor)
@@ -177,6 +200,28 @@ func resourceOhdearMonitorRead(_ context.Context, d *schema.ResourceData, meta a
 	if err := d.Set("team_id", monitor.TeamID); err != nil {
 		return diag.FromErr(err)
 	}
+
+	return nil
+}
+
+// forgetMonitorIfDeleted removes a monitor the API answered 404 for from the
+// state. The API gives the same 404 for a monitor in a team the token cannot
+// access. Forgetting that one would leave it running without Terraform, so it
+// is an error instead.
+func forgetMonitorIfDeleted(d *schema.ResourceData, client *ohdear.Client, id int) diag.Diagnostics {
+	me, err := client.GetMe()
+	if err != nil {
+		return diagErrorf(err, "Could not check access to monitor %d in Oh Dear", id)
+	}
+
+	teamID := d.Get("team_id").(int)
+	if !me.CanAccessMonitor(teamID, id) {
+		return diag.Errorf("Oh Dear answered 404 for monitor %d, and the API token cannot access it in team %d. "+
+			"Check that api_token belongs to that team.", id, teamID)
+	}
+
+	log.Printf("[WARN] Monitor %d was not found in Oh Dear, removing it from the state\n", id)
+	d.SetId("")
 
 	return nil
 }
@@ -214,18 +259,29 @@ func resourceOhdearMonitorUpdate(ctx context.Context, d *schema.ResourceData, me
 	// Sync downstream checks with config
 	checksWanted := checksWanted(d)
 	for _, check := range monitor.Checks {
-		if check.Enabled {
-			if !slices.Contains(checksWanted, check.Type) {
-				if err := client.DisableCheck(check.ID); err != nil {
-					return diagErrorf(err, "Could not remove check to monitor in Oh Dear")
-				}
-			}
-		} else {
-			if slices.Contains(checksWanted, check.Type) {
-				if err := client.EnableCheck(check.ID); err != nil {
-					return diagErrorf(err, "Could not add check to monitor in Oh Dear")
-				}
-			}
+		// The checks block cannot express every check type, such as lighthouse,
+		// domain or cron. Leave those as the user set them in Oh Dear.
+		if !slices.Contains(ohdear.AllChecks, check.Type) {
+			continue
+		}
+
+		// The performance check follows the uptime check. The API refuses to
+		// enable or disable it directly.
+		if check.Type == ohdear.PerformanceCheck {
+			continue
+		}
+
+		wanted := slices.Contains(checksWanted, check.Type)
+		if check.Enabled == wanted {
+			continue
+		}
+
+		toggle := client.DisableCheck
+		if wanted {
+			toggle = client.EnableCheck
+		}
+		if err := toggle(check.ID); err != nil {
+			return diagErrorf(err, "Could not update the %s check of monitor %d in Oh Dear", check.Type, id)
 		}
 	}
 
@@ -241,4 +297,16 @@ func checkStateMapFromMonitor(monitor *ohdear.Monitor) map[string]bool {
 	}
 
 	return result
+}
+
+func checksWanted(d *schema.ResourceData) []string {
+	checks := []string{}
+	schema := d.Get("checks").([]any)[0].(map[string]any)
+	for check, enabled := range schema {
+		if enabled.(bool) {
+			checks = append(checks, check)
+		}
+	}
+
+	return checks
 }
