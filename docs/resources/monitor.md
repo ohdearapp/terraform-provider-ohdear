@@ -56,3 +56,14 @@ Optional:
 - `mixed_content` (Boolean) Enable mixed content checks.
 - `performance` (Boolean, Deprecated) Enable performance checks. __Deprecated__: This check was merged with the 'uptime' check by OhDear and will be removed in a future major release.
 - `uptime` (Boolean) Enable uptime checks.
+
+## Import
+
+Import is supported using the following syntax:
+
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
+```shell
+# Import with the monitor ID, the number in the monitor's URL in Oh Dear.
+terraform import ohdear_monitor.example 1234
+```
