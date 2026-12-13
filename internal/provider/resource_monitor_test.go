@@ -193,13 +193,32 @@ func TestAccOhdearMonitor_DeletedOutsideTerraform(t *testing.T) {
 func TestMonitorReadForgetsAMonitorTheAPIDoesNotKnow(t *testing.T) {
 	testAccPreCheck(t)
 
-	d := resourceOhdearMonitor().Data(&terraform.InstanceState{ID: "999999"})
+	d := resourceOhdearMonitor().Data(&terraform.InstanceState{
+		ID:         "999999",
+		Attributes: map[string]string{"team_id": strconv.Itoa(fakeTeamID)},
+	})
 	if diags := resourceOhdearMonitorRead(t.Context(), d, testAccProvider.Meta()); diags.HasError() {
 		t.Fatalf("%s: %s", diags[0].Summary, diags[0].Detail)
 	}
 
 	if d.Id() != "" {
 		t.Fatalf("id is %q, want it removed from the state", d.Id())
+	}
+}
+
+func TestMonitorReadKeepsAMonitorInATeamTheTokenCannotAccess(t *testing.T) {
+	testAccPreCheck(t)
+
+	d := resourceOhdearMonitor().Data(&terraform.InstanceState{
+		ID:         "999999",
+		Attributes: map[string]string{"team_id": "1"},
+	})
+	if diags := resourceOhdearMonitorRead(t.Context(), d, testAccProvider.Meta()); !diags.HasError() {
+		t.Fatal("want an error for a monitor in a team the token cannot access")
+	}
+
+	if d.Id() != "999999" {
+		t.Fatalf("id is %q, want it kept in the state", d.Id())
 	}
 }
 

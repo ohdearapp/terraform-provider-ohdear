@@ -78,6 +78,7 @@ func New(token string, teamID int) *Server {
 	s := &Server{Token: token, TeamID: teamID, nextID: 1, monitors: map[int]*Monitor{}}
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/me", s.me)
 	mux.HandleFunc("POST /api/monitors", s.createMonitor)
 	mux.HandleFunc("GET /api/monitors/{id}", s.getMonitor)
 	mux.HandleFunc("DELETE /api/monitors/{id}", s.deleteMonitor)
@@ -117,6 +118,14 @@ func (s *Server) authenticated(next http.Handler) http.Handler {
 func (s *Server) notImplemented(w http.ResponseWriter, r *http.Request) {
 	s.unexpected = append(s.unexpected, r.Method+" "+r.URL.Path)
 	writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+}
+
+// me answers like a full-access token of a user in one team.
+func (s *Server) me(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"teams":        []map[string]int{{"id": s.TeamID}},
+		"capabilities": map[string]any{"full_access": true, "monitor_ids": []int{}},
+	})
 }
 
 func (s *Server) getMonitor(w http.ResponseWriter, r *http.Request) {

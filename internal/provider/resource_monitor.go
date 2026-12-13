@@ -175,10 +175,7 @@ func resourceOhdearMonitorRead(_ context.Context, d *schema.ResourceData, meta a
 	client := meta.(*Config).client
 	monitor, err := client.GetMonitor(id)
 	if ohdear.IsNotFound(err) {
-		log.Printf("[WARN] Monitor %d was not found in Oh Dear, removing it from the state\n", id)
-		d.SetId("")
-
-		return nil
+		return forgetMonitorIfDeleted(d, client, id)
 	}
 	if err != nil {
 		return diagErrorf(err, "Could not find monitor %d in Oh Dear", id)
@@ -203,6 +200,28 @@ func resourceOhdearMonitorRead(_ context.Context, d *schema.ResourceData, meta a
 	if err := d.Set("team_id", monitor.TeamID); err != nil {
 		return diag.FromErr(err)
 	}
+
+	return nil
+}
+
+// forgetMonitorIfDeleted removes a monitor the API answered 404 for from the
+// state. The API gives the same 404 for a monitor in a team the token cannot
+// access. Forgetting that one would leave it running without Terraform, so it
+// is an error instead.
+func forgetMonitorIfDeleted(d *schema.ResourceData, client *ohdear.Client, id int) diag.Diagnostics {
+	me, err := client.GetMe()
+	if err != nil {
+		return diagErrorf(err, "Could not check access to monitor %d in Oh Dear", id)
+	}
+
+	teamID := d.Get("team_id").(int)
+	if !me.CanAccessMonitor(teamID, id) {
+		return diag.Errorf("Oh Dear answered 404 for monitor %d, and the API token cannot access it in team %d. "+
+			"Check that api_token belongs to that team.", id, teamID)
+	}
+
+	log.Printf("[WARN] Monitor %d was not found in Oh Dear, removing it from the state\n", id)
+	d.SetId("")
 
 	return nil
 }
