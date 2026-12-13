@@ -2,35 +2,22 @@
 
 ## [4.0.0](https://github.com/ohdearapp/terraform-provider-ohdear/compare/v3.1.2...v4.0.0) (2026-12-13)
 
+Read the [upgrade guide](https://registry.terraform.io/providers/ohdearapp/ohdear/latest/docs/guides/version-4-upgrade) before you upgrade.
 
 ### ⚠ BREAKING CHANGES
 
-* version 4 needs Terraform 1.0 or later.
+* `ohdear_site` is removed. Use `ohdear_monitor`; a `moved` block (Terraform 1.8+ or OpenTofu 1.10+) or `terraform import` moves the state without touching the monitor in Oh Dear.
+* Without a `checks` block, Terraform no longer manages checks. A new monitor gets Oh Dear's default checks, and an existing monitor keeps its checks.
+* The `performance` and `certificate_transparency` attributes are removed from the `checks` block.
+* A new `url` updates the monitor in place instead of replacing it.
+* `certificate_health` or `mixed_content` on an `http://` url is an error.
+* `team_id = 0` is an error. Leave `team_id` out to use the provider's team.
+* `api_token`, `api_url` and `team_id` in the `provider` block must be known at plan time.
+* Version 4 needs Terraform 1.0 or later.
 
 ### Features
 
-* move the provider to terraform-plugin-framework ([c7cb321](https://github.com/ohdearapp/terraform-provider-ohdear/commit/c7cb321e38852d89d07ce69fd98a4eba809d1afb))
-
-
-### Bug Fixes
-
-* accept a dynamic checks block that is unknown until apply ([53438b8](https://github.com/ohdearapp/terraform-provider-ohdear/commit/53438b87ceec9e4940a69d7c4c291b7796abb8f9))
-* explain a failed import of a monitor ID Oh Dear does not know ([916ef8c](https://github.com/ohdearapp/terraform-provider-ohdear/commit/916ef8c4000397506ca6985c849ccd3fa155aff9))
-* keep the report recipients when a url change updates the monitor ([a9131e5](https://github.com/ohdearapp/terraform-provider-ohdear/commit/a9131e5d88baa4fcd01b998c975bd74bf2791e62))
-* move an ohdear_site with OpenTofu 1.10 to 1.12.3 too ([25b82ca](https://github.com/ohdearapp/terraform-provider-ohdear/commit/25b82cabf231870729f862eb5a39c827bf5895a0))
-* refuse a url without a host or with whitespace ([6e0b40d](https://github.com/ohdearapp/terraform-provider-ohdear/commit/6e0b40d1cd6d9449b67111d9769f9f750358b74a))
-* refuse team_id = 0 instead of planning to replace the monitor ([803bbbd](https://github.com/ohdearapp/terraform-provider-ohdear/commit/803bbbd38cff78596e00571d582951b24c3f25b6))
-* report unexpected provider data instead of panicking ([c153029](https://github.com/ohdearapp/terraform-provider-ohdear/commit/c153029e3b36bd84f95e4b75781e096c818ba655))
-* say so when a provider setting is only known after apply ([12309e1](https://github.com/ohdearapp/terraform-provider-ohdear/commit/12309e14c548e7f5ef99a3f6c9437f462aa320ec))
-
-
-### Refactors
-
-* let forgetIfDeleted write its errors into the read response ([95afac1](https://github.com/ohdearapp/terraform-provider-ohdear/commit/95afac19d21cfd0cf74c3b939f1b09ecc6fde765))
-* let the framework turn a missing checks block into an empty list ([3a5eed8](https://github.com/ohdearapp/terraform-provider-ohdear/commit/3a5eed837d05c425e43ed053d34b06111f154641))
-* read the two https-only checks by path in ValidateConfig ([34a2ec3](https://github.com/ohdearapp/terraform-provider-ohdear/commit/34a2ec33b9ea2144c0fd77624a69875704f3cddb))
-* take the managed check types from the checks block itself ([7c845a4](https://github.com/ohdearapp/terraform-provider-ohdear/commit/7c845a4d4729ca64b873c723da067d9a8f0b72bb))
-* use cmp.Or for the environment fallback ([a5ca05d](https://github.com/ohdearapp/terraform-provider-ohdear/commit/a5ca05d67e03d2280765e33b97e84061c27c85b5))
+* move the provider to terraform-plugin-framework and protocol 6 ([c7cb321](https://github.com/ohdearapp/terraform-provider-ohdear/commit/c7cb321e38852d89d07ce69fd98a4eba809d1afb))
 
 ## [3.1.2](https://github.com/ohdearapp/terraform-provider-ohdear/compare/v3.1.1...v3.1.2) (2026-12-13)
 
