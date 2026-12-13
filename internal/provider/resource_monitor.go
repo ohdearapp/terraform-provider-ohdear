@@ -466,12 +466,9 @@ func setFromMonitor(model *monitorModel, monitor *ohdear.Monitor) {
 	model.URL = types.StringValue(monitor.URL)
 	model.TeamID = types.Int64Value(int64(monitor.TeamID))
 
-	if len(model.Checks) == 0 {
-		model.Checks = []checksModel{}
-		return
+	if len(model.Checks) > 0 {
+		model.Checks = []checksModel{checksFromMonitor(monitor)}
 	}
-
-	model.Checks = []checksModel{checksFromMonitor(monitor)}
 }
 
 func monitorID(id types.String) (int, diag.Diagnostics) {
