@@ -1,5 +1,37 @@
 # Changelog
 
+## [3.1.2](https://github.com/ohdearapp/terraform-provider-ohdear/compare/v3.1.1...v3.1.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* build releases with the latest Go 1.26 patch release ([112c438](https://github.com/ohdearapp/terraform-provider-ohdear/commit/112c43885b14bcdbcf67d8e92640858cc6184ff3))
+* drop a monitor deleted outside Terraform from the state ([53af76f](https://github.com/ohdearapp/terraform-provider-ohdear/commit/53af76faf3443c51dd685c2fc941a9e39cffbbea))
+* fail a delete that gets a 404 instead of reporting success ([d4ab008](https://github.com/ohdearapp/terraform-provider-ohdear/commit/d4ab008132984eeadb30c16daaa6b971377a5af5))
+* keep a monitor in the state when the token cannot access its team ([79a0319](https://github.com/ohdearapp/terraform-provider-ohdear/commit/79a03192aca1a93a121b6f07eed305aacc7426c7))
+* keep the API token out of debug logs ([a5d899c](https://github.com/ohdearapp/terraform-provider-ohdear/commit/a5d899c6682ae03b003638224286c254a8f85dd0))
+* mark api_token as sensitive ([7fb4495](https://github.com/ohdearapp/terraform-provider-ohdear/commit/7fb44957a74c896f14c1ed3de054eae75287e0e9))
+* never enable or disable the performance check directly ([46a514c](https://github.com/ohdearapp/terraform-provider-ohdear/commit/46a514c10d364469c82351aaa51993bae0feff3e))
+* only treat the API's own 404 as a deleted monitor ([9a58ace](https://github.com/ohdearapp/terraform-provider-ohdear/commit/9a58acee9dbb58f21e5ffc2882215aca694e5fa9))
+* plan a monitor whose url or team_id is only known at apply time ([7f27beb](https://github.com/ohdearapp/terraform-provider-ohdear/commit/7f27beb3af536b4f6d01c47a2ade35a4e92dea70))
+* return an error instead of crashing on a non-JSON error response ([0af8175](https://github.com/ohdearapp/terraform-provider-ohdear/commit/0af8175a1355172c1357e87b922cfc2627f1b218))
+* set the default team_id before leaving the checks unknown ([44016ad](https://github.com/ohdearapp/terraform-provider-ohdear/commit/44016adfd89609d1619076c0ae9802a506559687))
+* show API errors without a repeated status code and in a stable order ([94a0ca8](https://github.com/ohdearapp/terraform-provider-ohdear/commit/94a0ca8a0efd3caa9d24104c0156075d65563e0b))
+* stop switching off checks that the checks block cannot set ([29c180a](https://github.com/ohdearapp/terraform-provider-ohdear/commit/29c180ada8fe8f32edda2402a3e2f287e227b635))
+* time out API calls after a minute ([91cca12](https://github.com/ohdearapp/terraform-provider-ohdear/commit/91cca12c6b83123eb64d145e2b0ced68f8e97f99))
+
+
+### Dependency Updates
+
+* bump golang.org/x/net to v0.64.0 ([b80f9a5](https://github.com/ohdearapp/terraform-provider-ohdear/commit/b80f9a5022b9a06a1f5fbb72364dbba476f0d767))
+
+
+### Refactors
+
+* build ohdear_site from the ohdear_monitor resource ([2a6983a](https://github.com/ohdearapp/terraform-provider-ohdear/commit/2a6983a0edfdd9699bde3aac208882e904dd8096))
+* flatten the loop that syncs checks ([8dcc978](https://github.com/ohdearapp/terraform-provider-ohdear/commit/8dcc978cfbf3da7e31083c16097a4418b8b28ab0))
+* remove a test that cannot fail and a version field nothing reads ([3f83ea9](https://github.com/ohdearapp/terraform-provider-ohdear/commit/3f83ea97931f7921c6354cdaef09f80d28dd2a8b))
+
 ## [3.1.1](https://github.com/ohdearapp/terraform-provider-ohdear/compare/v3.1.0...v3.1.1) (2026-12-11)
 
 
