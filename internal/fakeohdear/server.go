@@ -10,6 +10,7 @@
 //   - the performance check follows the uptime check, and enabling or disabling
 //     it directly answers 422;
 //   - a URL can be monitored at most 10 times per team;
+//   - a PUT that leaves out send_report_to_emails empties that list;
 //   - changing the URL keeps the monitor. Checks that only fit https are
 //     removed for an http URL, and added, enabled, for an https URL;
 //   - a deleted monitor is only marked for deletion, and keeps answering 200
@@ -19,6 +20,7 @@ package fakeohdear
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -60,7 +62,8 @@ type Monitor struct {
 	URL    string   `json:"url"`
 	Checks []*Check `json:"checks"`
 
-	MarkedForDeletionAt *string `json:"marked_for_deletion_at"`
+	SendReportToEmails  []string `json:"send_report_to_emails"`
+	MarkedForDeletionAt *string  `json:"marked_for_deletion_at"`
 }
 
 type Server struct {
@@ -102,6 +105,23 @@ func (s *Server) UnexpectedRequests() []string {
 	defer s.mu.Unlock()
 
 	return slices.Clone(s.unexpected)
+}
+
+// SetReportRecipients sets who gets the monitor's report, the way a user
+// does in the Oh Dear UI.
+func (s *Server) SetReportRecipients(id int, emails []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.monitors[id].SendReportToEmails = emails
+}
+
+// ReportRecipients returns who gets the monitor's report.
+func (s *Server) ReportRecipients(id int) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return slices.Clone(s.monitors[id].SendReportToEmails)
 }
 
 // Purge removes a monitor the way the real API's queued deletion job does.
@@ -158,7 +178,11 @@ func (s *Server) updateMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body map[string]any
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	var emails struct {
+		SendReportToEmails []string `json:"send_report_to_emails"`
+	}
+	raw, _ := io.ReadAll(r.Body)
+	if json.Unmarshal(raw, &body) != nil || json.Unmarshal(raw, &emails) != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid JSON"})
 		return
 	}
@@ -179,6 +203,7 @@ func (s *Server) updateMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 
 	monitor.URL = url
+	monitor.SendReportToEmails = append([]string{}, emails.SendReportToEmails...)
 	s.attachChecksForURL(monitor)
 
 	writeJSON(w, http.StatusOK, monitor)
@@ -300,7 +325,7 @@ func invalidChecks(checks *[]string) map[string][]string {
 // newMonitor attaches every check type that fits the URL, all enabled, the way
 // Monitor::attachAppropriateChecks() does in the real API.
 func (s *Server) newMonitor(url string, teamID int) *Monitor {
-	monitor := &Monitor{ID: s.nextID, TeamID: teamID, Type: "http", URL: url}
+	monitor := &Monitor{ID: s.nextID, TeamID: teamID, Type: "http", URL: url, SendReportToEmails: []string{}}
 	s.nextID++
 
 	for _, checkType := range httpCheckTypes {

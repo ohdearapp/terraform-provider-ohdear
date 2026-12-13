@@ -170,7 +170,10 @@ func TestAccOhdearMonitor_URLChangeToHTTPSKeepsManagedChecks(t *testing.T) {
 		Steps: []resource.TestStep{
 			{
 				Config: testAccOhdearMonitorConfigChecks(name, "http://example.com/"+name, map[string]bool{"uptime": true}),
-				Check:  testAccCaptureID(resourceName, &id),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccCaptureID(resourceName, &id),
+					testAccSetReportRecipients(resourceName, []string{"ops@example.com"}),
+				),
 			},
 			{
 				Config: testAccOhdearMonitorConfigChecks(name, "https://example.com/"+name, map[string]bool{"uptime": true}),
@@ -178,6 +181,7 @@ func TestAccOhdearMonitor_URLChangeToHTTPSKeepsManagedChecks(t *testing.T) {
 					resource.TestCheckResourceAttrPtr(resourceName, "id", &id),
 					resource.TestCheckResourceAttr(resourceName, "checks.0.certificate_health", "false"),
 					testAccEnsureChecks(resourceName, map[string]bool{"uptime": true, "certificate_health": false, "mixed_content": false}),
+					testAccEnsureReportRecipients(resourceName, []string{"ops@example.com"}),
 				),
 			},
 		},
@@ -438,6 +442,26 @@ func testAccDeleteMonitorOutsideTerraform(name string, purged bool) resource.Tes
 
 		if purged {
 			fakeAPI.Purge(id)
+		}
+
+		return nil
+	}
+}
+
+func testAccSetReportRecipients(name string, emails []string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		id, _ := strconv.Atoi(s.RootModule().Resources[name].Primary.ID)
+		fakeAPI.SetReportRecipients(id, emails)
+
+		return nil
+	}
+}
+
+func testAccEnsureReportRecipients(name string, want []string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		id, _ := strconv.Atoi(s.RootModule().Resources[name].Primary.ID)
+		if got := fakeAPI.ReportRecipients(id); !slices.Equal(got, want) {
+			return fmt.Errorf("report recipients of %s are %v, want %v", name, got, want)
 		}
 
 		return nil

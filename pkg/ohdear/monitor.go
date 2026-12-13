@@ -11,6 +11,8 @@ type Monitor struct {
 	TeamID int `json:"team_id"`
 	Checks []Check
 
+	SendReportToEmails []string `json:"send_report_to_emails"`
+
 	// MarkedForDeletionAt is set once the monitor is deleted. The API keeps
 	// returning it until a queued job removes it.
 	MarkedForDeletionAt string `json:"marked_for_deletion_at"`
@@ -54,10 +56,21 @@ func (c *Client) AddMonitor(ctx context.Context, url string, teamID int, checks 
 
 // UpdateMonitorURL changes the URL of a monitor and keeps its history. The API
 // adds or removes the checks that only work on https.
+//
+// The API empties send_report_to_emails when a PUT leaves it out. So this
+// reads the current list first and sends it along unchanged.
 func (c *Client) UpdateMonitorURL(ctx context.Context, id int, url string) error {
-	_, err := c.R().
+	monitor, err := c.GetMonitor(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	_, err = c.R().
 		SetContext(ctx).
-		SetBody(map[string]any{"url": url}).
+		SetBody(map[string]any{
+			"url":                   url,
+			"send_report_to_emails": append([]string{}, monitor.SendReportToEmails...),
+		}).
 		Put(fmt.Sprintf("/api/monitors/%d", id))
 	if err != nil {
 		return fmt.Errorf("could not update monitor %d: %w", id, err)
