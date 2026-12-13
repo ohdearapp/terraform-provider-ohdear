@@ -216,11 +216,7 @@ func resourceOhdearMonitorDelete(_ context.Context, d *schema.ResourceData, meta
 	}
 
 	client := meta.(*Config).client
-	err = client.RemoveMonitor(id)
-	if ohdear.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
+	if err = client.RemoveMonitor(id); err != nil {
 		return diagErrorf(err, "Could not remove monitor %d from Oh Dear", id)
 	}
 
