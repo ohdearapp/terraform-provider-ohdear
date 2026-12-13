@@ -214,6 +214,12 @@ func resourceOhdearMonitorUpdate(ctx context.Context, d *schema.ResourceData, me
 	// Sync downstream checks with config
 	checksWanted := checksWanted(d)
 	for _, check := range monitor.Checks {
+		// The checks block cannot express every check type, such as lighthouse,
+		// domain or cron. Leave those as the user set them in Oh Dear.
+		if !slices.Contains(ohdear.AllChecks, check.Type) {
+			continue
+		}
+
 		if check.Enabled {
 			if !slices.Contains(checksWanted, check.Type) {
 				if err := client.DisableCheck(check.ID); err != nil {

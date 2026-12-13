@@ -3,6 +3,7 @@ package provider
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -108,6 +109,31 @@ func TestAccOhdearMonitor_EnableDisableChecks(t *testing.T) {
 					resource.TestCheckResourceAttr(resourceName, "url", url),
 					resource.TestCheckResourceAttr(resourceName, "checks.0.uptime", "false"),
 					testAccEnsureChecksDisabled(resourceName, []string{"uptime", "broken_links"}),
+				),
+			},
+		},
+	})
+}
+
+func TestAccOhdearMonitor_KeepsUnmanagedChecks(t *testing.T) {
+	name := acctest.RandomWithPrefix("tf-acc-test")
+	url := "https://example.com/" + name
+	resourceName := "ohdear_monitor." + name
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:          func() { testAccPreCheck(t) },
+		ProviderFactories: testAccProviderFactories,
+		CheckDestroy:      testAccCheckMonitorDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccOhdearMonitorConfigChecks(name, url, map[string]bool{"uptime": true, "broken_links": true}),
+				Check:  testAccEnableChecksOutsideTerraform(resourceName, []string{"lighthouse", "domain", "cron"}),
+			},
+			{
+				Config: testAccOhdearMonitorConfigChecks(name, url, map[string]bool{"uptime": true}),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccEnsureChecksDisabled(resourceName, []string{"broken_links"}),
+					testAccEnsureChecksEnabled(resourceName, []string{"uptime", "lighthouse", "domain", "cron"}),
 				),
 			},
 		},
@@ -270,6 +296,31 @@ func testAccEnsureChecksDisabled(name string, checksWanted []string) resource.Te
 		for _, check := range checksWanted {
 			if isCheckEnabled(monitor, check) {
 				return fmt.Errorf("check %s not enabled for monitor %s", check, name)
+			}
+		}
+
+		return nil
+	}
+}
+
+// testAccEnableChecksOutsideTerraform switches checks on through the API, the
+// way a user does in the Oh Dear UI.
+func testAccEnableChecksOutsideTerraform(name string, checkTypes []string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		client := testAccProvider.Meta().(*Config).client
+
+		monitorID, _ := strconv.Atoi(s.RootModule().Resources[name].Primary.ID)
+		monitor, err := client.GetMonitor(monitorID)
+		if err != nil {
+			return err
+		}
+
+		for _, check := range monitor.Checks {
+			if !slices.Contains(checkTypes, check.Type) {
+				continue
+			}
+			if err := client.EnableCheck(check.ID); err != nil {
+				return err
 			}
 		}
 
