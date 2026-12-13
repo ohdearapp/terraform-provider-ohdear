@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"fmt"
 	"regexp"
 	"testing"
 
@@ -50,4 +51,27 @@ func TestAccProvider_MissingTeamID(t *testing.T) {
 			},
 		},
 	})
+}
+
+func TestAccProvider_SettingKnownOnlyAtApply(t *testing.T) {
+	for attribute, value := range map[string]string{"api_token": `"fake-token"`, "api_url": `"https://ohdear.app"`, "team_id": "4242"} {
+		resource.Test(t, resource.TestCase{
+			ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+			Steps: []resource.TestStep{
+				{
+					Config: fmt.Sprintf(`
+resource "terraform_data" "setting" {
+  input = %s
+}
+
+provider "ohdear" {
+  %s = terraform_data.setting.output
+}
+`, value, attribute) + testAccOhdearMonitorConfigBasic("x", "https://example.com/unknown-"+attribute),
+					PlanOnly:    true,
+					ExpectError: regexp.MustCompile(`Unknown Oh Dear provider setting`),
+				},
+			},
+		})
+	}
 }

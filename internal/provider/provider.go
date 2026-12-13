@@ -89,6 +89,22 @@ func (p *ohdearProvider) Configure(
 		return
 	}
 
+	// A setting taken from another resource is unknown until that resource
+	// exists. The API client cannot be built without it.
+	for attribute, unknown := range map[string]bool{
+		"api_token": config.APIToken.IsUnknown(),
+		"api_url":   config.APIURL.IsUnknown(),
+		"team_id":   config.TeamID.IsUnknown(),
+	} {
+		if unknown {
+			resp.Diagnostics.AddAttributeError(path.Root(attribute), "Unknown Oh Dear provider setting", fmt.Sprintf(
+				"%s is only known after apply. Set it to a value that does not depend on another resource.", attribute))
+		}
+	}
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	token := stringOrEnv(config.APIToken, "OHDEAR_TOKEN", "")
 	if token == "" {
 		resp.Diagnostics.AddAttributeError(path.Root("api_token"), "Missing Oh Dear API token",
