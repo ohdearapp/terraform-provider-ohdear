@@ -146,12 +146,20 @@ func (r *monitorResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 	}
 }
 
-func (r *monitorResource) Configure(_ context.Context, req resource.ConfigureRequest, _ *resource.ConfigureResponse) {
+func (r *monitorResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
 	if req.ProviderData == nil {
 		return
 	}
 
-	r.data = req.ProviderData.(*providerData)
+	data, ok := req.ProviderData.(*providerData)
+	if !ok {
+		resp.Diagnostics.AddError("Unexpected provider data", fmt.Sprintf(
+			"Expected *providerData, got %T. Please report this to the provider developers.", req.ProviderData))
+
+		return
+	}
+
+	r.data = data
 }
 
 // ValidateConfig refuses checks that only work on https for an http URL. The
