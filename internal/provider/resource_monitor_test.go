@@ -199,6 +199,37 @@ func TestAccOhdearMonitor_HTTPSChecksNeedAnHTTPSURL(t *testing.T) {
 	})
 }
 
+func TestAccOhdearMonitor_DynamicChecksBlock(t *testing.T) {
+	name := acctest.RandomWithPrefix("tf-acc-test")
+	resourceName := "ohdear_monitor." + name
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckMonitorDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: fmt.Sprintf(`
+resource "terraform_data" "checks" {
+  input = [{ uptime = true }]
+}
+
+resource "ohdear_monitor" "%s" {
+  url = "http://example.com/%s"
+
+  dynamic "checks" {
+    for_each = terraform_data.checks.output
+    content {
+      uptime = checks.value.uptime
+    }
+  }
+}
+`, name, name),
+				Check: testAccEnsureChecks(resourceName, map[string]bool{"uptime": true, "broken_links": false}),
+			},
+		},
+	})
+}
+
 func TestAccOhdearMonitor_DeletedOutsideTerraform(t *testing.T) {
 	for _, purged := range []bool{false, true} {
 		t.Run(fmt.Sprintf("purged=%t", purged), func(t *testing.T) {

@@ -156,21 +156,31 @@ func (r *monitorResource) ValidateConfig(
 	req resource.ValidateConfigRequest,
 	resp *resource.ValidateConfigResponse,
 ) {
-	var config monitorModel
-	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	// A dynamic checks block can be unknown until apply, so it is read as a
+	// list first. The whole model cannot hold an unknown list.
+	var url types.String
+	var checksList types.List
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("url"), &url)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("checks"), &checksList)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	if len(config.Checks) == 0 {
+	if url.IsUnknown() || strings.HasPrefix(url.ValueString(), "https://") {
 		return
 	}
 
-	if config.URL.IsUnknown() || strings.HasPrefix(config.URL.ValueString(), "https://") {
+	if checksList.IsUnknown() {
 		return
 	}
 
-	checks := config.Checks[0]
+	var blocks []checksModel
+	resp.Diagnostics.Append(checksList.ElementsAs(ctx, &blocks, false)...)
+	if len(blocks) == 0 {
+		return
+	}
+
+	checks := blocks[0]
 	for name, value := range map[string]types.Bool{
 		ohdear.CertificateHealthCheck: checks.CertificateHealth,
 		ohdear.MixedContentCheck:      checks.MixedContent,
