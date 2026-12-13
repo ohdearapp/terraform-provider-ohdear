@@ -35,6 +35,7 @@ func New() *schema.Provider {
 			"api_token": {
 				Type:        schema.TypeString,
 				Required:    true,
+				Sensitive:   true,
 				Description: "Oh Dear API token. If not set, uses `OHDEAR_TOKEN` env var.",
 				DefaultFunc: schema.EnvDefaultFunc("OHDEAR_TOKEN", nil),
 			},

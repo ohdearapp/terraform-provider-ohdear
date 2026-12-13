@@ -23,7 +23,7 @@ provider "ohdear" {
 
 ### Required
 
-- `api_token` (String) Oh Dear API token. If not set, uses `OHDEAR_TOKEN` env var.
+- `api_token` (String, Sensitive) Oh Dear API token. If not set, uses `OHDEAR_TOKEN` env var.
 
 ### Optional
 
