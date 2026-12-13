@@ -117,7 +117,7 @@ func TestAccOhdearMonitor_KeepsUnmanagedChecks(t *testing.T) {
 		Steps: []resource.TestStep{
 			{
 				Config: testAccOhdearMonitorConfigChecks(name, url, map[string]bool{"uptime": true, "broken_links": true}),
-				Check:  testAccSetChecksOutsideTerraform(resourceName, map[string]bool{"lighthouse": true, "domain": true, "cron": true}),
+				Check:  testAccEnableChecksOutsideTerraform(resourceName, "lighthouse", "domain", "cron"),
 			},
 			{
 				Config: testAccOhdearMonitorConfigChecks(name, url, map[string]bool{"uptime": true}),
@@ -143,7 +143,7 @@ func TestAccOhdearMonitor_RemovingTheChecksBlockLeavesChecksAlone(t *testing.T) 
 			},
 			{
 				Config: testAccOhdearMonitorConfigBasic(name, url),
-				Check:  testAccSetChecksOutsideTerraform(resourceName, map[string]bool{"broken_links": true}),
+				Check:  testAccEnableChecksOutsideTerraform(resourceName, "broken_links"),
 			},
 			{
 				Config: testAccOhdearMonitorConfigBasic(name, url),
@@ -416,9 +416,9 @@ func testAccEnsureChecks(name string, wanted map[string]bool) resource.TestCheck
 	}
 }
 
-// testAccSetChecksOutsideTerraform switches checks through the API, the way a
-// user does in the Oh Dear UI.
-func testAccSetChecksOutsideTerraform(name string, wanted map[string]bool) resource.TestCheckFunc {
+// testAccEnableChecksOutsideTerraform switches checks on through the API, the
+// way a user does in the Oh Dear UI.
+func testAccEnableChecksOutsideTerraform(name string, checkTypes ...string) resource.TestCheckFunc {
 	return func(s *terraform.State) error {
 		monitor, err := testAccMonitor(s, name)
 		if err != nil {
@@ -426,16 +426,11 @@ func testAccSetChecksOutsideTerraform(name string, wanted map[string]bool) resou
 		}
 
 		for _, check := range monitor.Checks {
-			enable, ok := wanted[check.Type]
-			if !ok {
+			if !slices.Contains(checkTypes, check.Type) {
 				continue
 			}
 
-			toggle := testClient.DisableCheck
-			if enable {
-				toggle = testClient.EnableCheck
-			}
-			if err := toggle(context.Background(), check.ID); err != nil {
+			if err := testClient.EnableCheck(context.Background(), check.ID); err != nil {
 				return err
 			}
 		}
